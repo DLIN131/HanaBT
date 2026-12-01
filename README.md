@@ -1,0 +1,27 @@
+# HanaBT
+
+動漫花園資源網（share.dmhy.org）的 Windows 桌面版：分類瀏覽、新番時間表、搜尋、追番，內建 BT 下載。
+
+## 下載
+
+[HanaBT-Windows.zip（最新版）](https://github.com/DLIN131/HanaBT/releases/latest/download/HanaBT-Windows.zip)
+
+解壓縮後執行 `HanaBT.exe`。之後有新版本時程式會提示，按「立即更新」就會自動下載、安裝並重新開啟。追番、下載任務等紀錄存在程式資料夾的 `data/`，更新不會動到。
+
+## 功能
+
+- 首頁：今日新番、最新資源
+- 分類：動畫 / 漫畫 / 音樂 / 日劇 / RAW / 遊戲 / 特攝 / 其他與子分類，可選字幕組
+- 新番時間表（資料來自 bangumi.tv），點作品自動搜尋資源，可依字幕組、畫質、字幕語言、單集 / 合集篩選
+- 搜尋（關鍵字建議、搜尋紀錄、分類、排序）、追番（有新資源會標示）
+- 內建 BT 下載：選擇檔案、暫停 / 繼續、做種、速度限制、完成通知；也可以交給外部 BT 程式或複製磁力連結
+
+## 開發
+
+```
+npm install
+npm start          # 開發模式
+node pack.js       # 打包到 dist/HanaBT-win32-x64
+```
+
+推到 main 會由 GitHub Actions 打包並發佈 `v1.0.<執行編號>`，commit 訊息就是更新說明。技術細節見 [project.context.md](project.context.md)。

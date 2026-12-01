@@ -1,0 +1,133 @@
+// 隱藏視窗的介面測試：不顯示在螢幕上、靜音，截圖存到 argv 指定的資料夾
+// 用法：electron tools/test-ui.js <輸出資料夾>
+const path = require('path')
+const fs = require('fs')
+const out = path.resolve(process.argv[2] || 'test-out')
+fs.mkdirSync(out, { recursive: true })
+process.env.HANABT_HIDDEN = '1'
+process.env.HANABT_DATA = path.join(out, 'data')
+process.env.HANABT_USERDATA = path.join(out, 'userdata')
+fs.mkdirSync(process.env.HANABT_DATA, { recursive: true })
+fs.writeFileSync(path.join(process.env.HANABT_DATA, 'hanabt-data.json'), JSON.stringify({ settings: { downloadDir: path.join(out, 'downloads'), notify: false } }))
+
+const { app, BrowserWindow } = require('electron')
+BrowserWindow.prototype.show = function () {}
+BrowserWindow.prototype.showInactive = function () {}
+BrowserWindow.prototype.focus = function () {}
+app.on('web-contents-created', (_e, wc) => { wc.setAudioMuted(true); wc.on('console-message', (e) => e.level !== 'verbose' && console.log('[renderer]', e.level, e.message, e.sourceId?.split('/').pop() + ':' + e.lineNumber)) })
+require('../main.js')
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const log = (...a) => console.log('[test]', ...a)
+
+async function waitFor(wc, expr, ms = 20000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    try {
+      if (await wc.executeJavaScript(expr)) return true
+    } catch {}
+    await sleep(300)
+  }
+  return false
+}
+
+async function shot(win, name) {
+  win.webContents.invalidate()
+  await sleep(1500)
+  win.webContents.invalidate()
+  await sleep(300)
+  const img = await win.webContents.capturePage(undefined, { stayHidden: true })
+  fs.writeFileSync(path.join(out, name + '.png'), img.toPNG())
+  log('shot', name)
+}
+
+app.whenReady().then(async () => {
+  await sleep(500)
+  const win = BrowserWindow.getAllWindows()[0]
+  win.setContentSize(1360, 860)
+  const wc = win.webContents
+  wc.setBackgroundThrottling(false)
+  const errors = []
+  wc.on('console-message', (e) => { if (e.level === 'error') errors.push(e.message) })
+  await waitFor(wc, 'document.readyState === "complete"')
+  const go = (hash) => wc.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`)
+  const js = (s) => wc.executeJavaScript(s)
+  const only = process.argv[3]
+
+  try {
+    if (!only || only === 'pages') {
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10 && document.querySelectorAll(".card img").length > 0')
+      log('home rows', await js('document.querySelectorAll(".res").length'), 'cards', await js('document.querySelectorAll(".card").length'))
+      await shot(win, '01-home')
+
+      await go('#/browse?sort=2')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10')
+      log('browse rows', await js('document.querySelectorAll(".res").length'), 'teams in select', await js('document.querySelectorAll(".team-select option").length'))
+      await shot(win, '02-browse')
+
+      await go('#/browse?sort=31&team=657')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 3 || !!document.querySelector(".center.muted")')
+      log('browse 31/657 rows', await js('document.querySelectorAll(".res").length'), await js('[...document.querySelectorAll(".res-meta .team")].slice(0,3).map(x=>x.textContent).join(",")'))
+
+      await go('#/week')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 3')
+      await shot(win, '03-week')
+      const first = await js('document.querySelector(".grid .card .name").textContent')
+      log('week first', first)
+      await js('document.querySelector(".grid .card").click()')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 0 || !!document.querySelector(".center.muted")', 40000)
+      log('anime kw', await js('document.querySelector(".kw-input").value'), 'rows', await js('document.querySelectorAll(".res").length'))
+      await shot(win, '04-anime')
+
+      await go('#/search?k=' + encodeURIComponent('葬送的芙莉蓮'))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10')
+      log('search rows', await js('document.querySelectorAll(".res").length'))
+      await shot(win, '05-search')
+
+      const p = await js('decodeURIComponent(document.querySelector(".res-title").getAttribute("href").split("p=")[1])')
+      await go('#/topic?p=' + encodeURIComponent(p))
+      await waitFor(wc, '!!document.querySelector(".topic-title")')
+      log('topic', await js('document.querySelector(".topic-title").textContent'), 'files', await js('document.querySelectorAll(".file-item").length'))
+      await shot(win, '06-topic')
+      await js('document.querySelector(".nfo")?.scrollIntoView()')
+      await shot(win, '06b-topic-nfo')
+
+      await go('#/settings')
+      await shot(win, '08-settings')
+    }
+
+    if (!only || only === 'download') {
+      // 下載對話框：找一個小的單集資源
+      await go('#/search?k=' + encodeURIComponent('ANi 1080P'))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 5')
+      await js('document.querySelector(".dl-btn").click()')
+      const ok = await waitFor(wc, '!!document.querySelector(".file-pick")', 60000)
+      log('dialog files ok', ok, await js('document.querySelector(".pick-summary")?.textContent || document.querySelector(".dl-body")?.textContent'))
+      await shot(win, '07-download-dialog')
+      if (ok) {
+        await js('document.querySelector(".start").click()')
+        await waitFor(wc, '!!document.querySelector("#toast.show")')
+        await go('#/downloads')
+        const reached = await waitFor(wc, 'document.querySelector(".task-state")?.textContent === "下載中"', 30000)
+        await sleep(4000)
+        log('task state', await js('document.querySelector(".task-state")?.textContent'), await js('document.querySelector(".task-info")?.textContent'), 'reached', reached)
+        await shot(win, '09-downloads')
+        // 暫停 → 繼續 → 刪除（含檔案）
+        await js('document.querySelector(".t-toggle").click()')
+        await waitFor(wc, 'document.querySelector(".task-state")?.textContent === "已暫停"', 10000)
+        log('after pause', await js('document.querySelector(".task-state")?.textContent'))
+        await js('document.querySelector(".t-remove").click()')
+        await waitFor(wc, '!!document.querySelector("#cb-extra")')
+        await js('document.querySelector("#cb-extra").checked = true; document.querySelector(".modal .ok").click()')
+        await waitFor(wc, '!document.querySelector(".task")', 10000)
+        log('tasks left', await js('document.querySelectorAll(".task").length'))
+        const left = fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []
+        log('files left in downloads', JSON.stringify(left))
+      }
+    }
+  } catch (e) {
+    log('FAILED', e.stack || e)
+  }
+  log('console errors', JSON.stringify(errors.slice(0, 10)))
+  app.quit()
+})

@@ -1,0 +1,1211 @@
+// HanaBT 介面：hash 路由 + 各頁面
+const { SORTS, SORT_INFO, POPULAR_TEAMS } = window.site
+const view = document.getElementById('view')
+const scroller = document.getElementById('scroller')
+const backbar = document.getElementById('backbar')
+
+const WEEK = ['', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']
+const TABS = ['home', 'browse', 'week', 'search', 'follow', 'downloads', 'settings']
+
+// ================= 小工具 =================
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}
+function h(html) {
+  const t = document.createElement('template')
+  t.innerHTML = html.trim()
+  return t.content.firstElementChild
+}
+const ICONS = {
+  download: '<path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />',
+  magnet: '<path d="M6 3v8a6 6 0 0 0 12 0V3" /><path d="M6 7h4M14 7h4" />',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />',
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" />',
+  play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z" />',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
+  trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />',
+  open: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><path d="M15 3h6v6M10 14 21 3" />',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z" />',
+  search: '<circle cx="11" cy="11" r="7.5" /><path d="m21 21-4.6-4.6" />',
+  x: '<path d="M18 6 6 18M6 6l12 12" />',
+  check: '<path d="M20 6 9 17l-5-5" />',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" />',
+  up: '<path d="M12 19V5M5 12l7-7 7 7" />',
+  down: '<path d="M12 5v14M19 12l-7 7-7-7" />',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" />',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" /><path d="M21 3v5h-5" />',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />',
+}
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`
+
+function fmtBytes(n) {
+  if (!n) return '0 B'
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  while (n >= 1024 && i < u.length - 1) (n /= 1024), i++
+  return `${n.toFixed(i && n < 100 ? 1 : 0)} ${u[i]}`
+}
+const fmtSpeed = (n) => fmtBytes(n) + '/s'
+function fmtEta(sec) {
+  if (!isFinite(sec) || sec <= 0) return ''
+  if (sec < 60) return `${Math.ceil(sec)} 秒`
+  if (sec < 3600) return `${Math.floor(sec / 60)} 分 ${Math.round(sec % 60)} 秒`
+  if (sec < 86400 * 2) return `${Math.floor(sec / 3600)} 小時 ${Math.round((sec % 3600) / 60)} 分`
+  return `${Math.round(sec / 86400)} 天`
+}
+
+let toastTimer = null
+function toast(msg, action) {
+  const el = document.getElementById('toast')
+  el.innerHTML = `<span>${esc(msg)}</span>`
+  if (action) {
+    const b = h(`<button>${esc(action.label)}</button>`)
+    b.onclick = () => {
+      el.classList.remove('show')
+      action.run()
+    }
+    el.appendChild(b)
+  }
+  el.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => el.classList.remove('show'), action ? 5000 : 2600)
+}
+
+async function copy(textValue, msg = '已複製') {
+  try {
+    await navigator.clipboard.writeText(textValue)
+    toast(msg)
+  } catch {
+    toast('複製失敗')
+  }
+}
+
+function loading(msg = '載入中…') {
+  return h(`<div class="center"><div class="spinner"></div><span>${esc(msg)}</span></div>`)
+}
+function errorBox(msg, retry) {
+  const el = h(`<div class="center error"><span>${esc(msg)}</span></div>`)
+  if (retry) {
+    const b = h(`<button>${ic('refresh')}重試</button>`)
+    b.onclick = retry
+    el.appendChild(b)
+  }
+  return el
+}
+function errMsg(e) {
+  const m = String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  if (/HTTP 5\d\d/.test(m)) return '網站暫時無法連線（' + m + '），稍後再試'
+  if (/ERR_|fetch failed|ENOTFOUND|ETIMEDOUT/i.test(m)) return '連不上網站，請檢查網路（' + m + '）'
+  return m
+}
+
+function modal(inner, { wide = false, onClose } = {}) {
+  const back = h(`<div class="modal-backdrop"><div class="modal ${wide ? 'wide' : ''}"></div></div>`)
+  const box = back.firstElementChild
+  if (typeof inner === 'string') box.innerHTML = inner
+  else box.appendChild(inner)
+  const close = () => {
+    back.remove()
+    document.removeEventListener('keydown', onKey)
+    onClose?.()
+  }
+  const onKey = (e) => e.key === 'Escape' && close()
+  document.addEventListener('keydown', onKey)
+  back.addEventListener('mousedown', (e) => e.target === back && close())
+  document.body.appendChild(back)
+  return { box, close }
+}
+
+function confirmBox(title, body, okLabel = '確定', { danger = false, check } = {}) {
+  return new Promise((resolve) => {
+    const m = modal(`<h3>${esc(title)}</h3><p class="muted">${body}</p>${check ? `<label class="check-row"><input type="checkbox" id="cb-extra"> ${esc(check)}</label>` : ''}<div class="modal-actions"><button class="cancel">取消</button><button class="${danger ? 'danger' : 'primary'} ok">${esc(okLabel)}</button></div>`, { onClose: () => resolve(null) })
+    m.box.querySelector('.cancel').onclick = () => m.close()
+    m.box.querySelector('.ok').onclick = () => {
+      const extra = check ? m.box.querySelector('#cb-extra').checked : false
+      resolve({ extra })
+      m.close()
+    }
+  })
+}
+
+// ================= 資源標題的標籤（畫質、字幕語言、合集） =================
+function titleTags(t) {
+  const tags = []
+  const res = /(2160|1080|720|480)[pP]|4K/i.exec(t)
+  if (res) tags.push(['res', /4K|2160/i.test(res[0]) ? '4K' : res[1] + 'P'])
+  if (/繁|CHT|BIG5|TC\b|简繁|簡繁/i.test(t)) tags.push(['lang', /简繁|簡繁|CHS.?CHT|GB.?BIG5/i.test(t) ? '簡繁' : '繁中'])
+  else if (/简|CHS|GB\b|SC\b/i.test(t)) tags.push(['lang', '簡中'])
+  if (/合集|全集|\d{1,3}\s*[-~]\s*\d{1,3}\s*(\]|【|話|话|集|Fin)|Batch|BDRip|BDBOX|BD-?BOX/i.test(t)) tags.push(['pack', '合集'])
+  if (/HEVC|x265|H\.?265/i.test(t)) tags.push(['codec', 'HEVC'])
+  if (/\.mkv|MKV/.test(t)) tags.push(['fmt', 'MKV'])
+  else if (/MP4/i.test(t)) tags.push(['fmt', 'MP4'])
+  return tags
+}
+
+function sortBadge(sort, name) {
+  const s = SORT_INFO[sort] || { name: name || '其他', color: '#a6a6b8' }
+  return `<span class="sort-badge" style="--c:${s.color || '#a6a6b8'}">${esc(s.name)}</span>`
+}
+
+// 一筆資源（列表裡的一列）
+function resRow(it, opts = {}) {
+  const tags = titleTags(it.title)
+  const row = h(`<div class="res ${opts.isNew ? 'is-new' : ''}">
+    ${sortBadge(it.sort, it.sortName)}
+    <div class="res-main">
+      <a class="res-title" href="#/topic?p=${encodeURIComponent(it.path)}" title="${esc(it.title)}">${opts.isNew ? '<b class="new-dot">新</b>' : ''}${esc(it.title)}</a>
+      <div class="res-meta">
+        ${it.team ? `<span class="team" data-team="${it.team.id}" title="只看這個字幕組">${esc(it.team.name)}</span>` : it.user ? `<span class="user">${esc(it.user.name)}</span>` : ''}
+        <span title="${esc(it.date)}">${esc(it.when)}</span>
+        <span class="size">${esc(it.size)}</span>
+        <span class="stat seed" title="做種">${ic('up')}${it.seeds}</span>
+        <span class="stat leech" title="下載中">${ic('down')}${it.leech}</span>
+        <span class="stat done" title="已完成">${ic('check')}${it.complete}</span>
+        ${tags.map(([k, v]) => `<span class="tt tt-${k}">${v}</span>`).join('')}
+      </div>
+    </div>
+    <div class="res-actions">
+      <button class="icon-btn copy" title="複製磁力連結">${ic('magnet')}</button>
+      <button class="dl-btn">${ic('download')}下載</button>
+    </div>
+  </div>`)
+  row.querySelector('.dl-btn').onclick = () => openDownload(it)
+  row.querySelector('.copy').onclick = () => copy(it.magnet, '已複製磁力連結')
+  const team = row.querySelector('.team')
+  if (team && opts.onTeam) team.onclick = () => opts.onTeam(it.team)
+  else if (team) team.onclick = () => go(`#/browse?team=${it.team.id}`)
+  return row
+}
+
+/**
+ * 會一直往下載入的資源列表。q = 列表查詢；filter(item) 可以在本地過濾
+ */
+function feed(container, q, opts = {}) {
+  const list = h('<div class="res-list"></div>')
+  const foot = h('<div class="feed-foot"></div>')
+  container.append(list, foot)
+  let page = 0
+  let busy = false
+  let done = false
+  let count = 0
+  const all = []
+  const io = new IntersectionObserver((es) => es[0].isIntersecting && more(), { root: scroller, rootMargin: '600px' })
+  async function more() {
+    if (busy || done || !list.isConnected) return
+    busy = true
+    foot.replaceChildren(loading())
+    try {
+      const r = await window.site.fetchList({ ...q, page: page + 1 })
+      page++
+      for (const it of r.items) {
+        all.push(it)
+        if (opts.filter && !opts.filter(it)) continue
+        list.appendChild(resRow(it, { onTeam: opts.onTeam, isNew: opts.isNew?.(it) }))
+        count++
+      }
+      opts.onPage?.(r.items, all)
+      done = !r.hasNext || !r.items.length || (opts.maxPages && page >= opts.maxPages)
+      foot.replaceChildren()
+      if (done) {
+        if (!count) foot.appendChild(h(`<div class="center muted">${esc(opts.empty || '沒有資源')}</div>`))
+        else foot.appendChild(h('<div class="end muted">到底了</div>'))
+        io.disconnect()
+      } else {
+        const b = h('<button class="more-btn">載入更多</button>')
+        b.onclick = more
+        foot.appendChild(b)
+      }
+    } catch (e) {
+      foot.replaceChildren(errorBox(errMsg(e), () => ((busy = false), more())))
+      busy = false
+      return
+    }
+    busy = false
+    // 過濾掉太多、畫面還沒滿的時候繼續載
+    if (!done && opts.filter && count < 20 && page < 8) more()
+  }
+  io.observe(foot)
+  more()
+  return {
+    refilter() {
+      list.replaceChildren()
+      count = 0
+      for (const it of all) {
+        if (opts.filter && !opts.filter(it)) continue
+        list.appendChild(resRow(it, { onTeam: opts.onTeam, isNew: opts.isNew?.(it) }))
+        count++
+      }
+      if (!count && done) foot.replaceChildren(h(`<div class="center muted">${esc(opts.empty || '沒有資源')}</div>`))
+    },
+    more,
+  }
+}
+
+function chips(label, options, selected, onSelect) {
+  const el = h(`<div class="chips"><span class="label">${esc(label)}</span></div>`)
+  for (const [v, name] of options) {
+    const b = h(`<button class="${String(v) === String(selected) ? 'on' : ''}">${esc(name)}</button>`)
+    b.onclick = () => onSelect(v)
+    el.appendChild(b)
+  }
+  return el
+}
+
+// ================= 下載對話框 =================
+// 先拿 .torrent 檔（快）；網址猜錯就讀詳情頁拿正確的；都不行才用磁力連結從 DHT 找
+async function resolveInfo(it, status) {
+  if (it.torrentUrl) {
+    try {
+      return await window.hana.resolve({ torrentUrl: it.torrentUrl })
+    } catch {}
+  }
+  if (it.path) {
+    try {
+      status('讀取資源頁面…')
+      const d = await window.site.fetchDetail(it.path)
+      if (d.torrentUrl && d.torrentUrl !== it.torrentUrl) {
+        it.torrentUrl = d.torrentUrl
+        try {
+          return await window.hana.resolve({ torrentUrl: d.torrentUrl })
+        } catch {}
+      }
+      it.magnet = it.magnet || d.magnet
+    } catch {}
+  }
+  status('從 BT 網路找種子資訊（最多 2 分鐘）…')
+  return window.hana.resolve({ magnet: it.magnet })
+}
+
+function fileTree(files) {
+  // 依資料夾分組顯示（大部分種子只有一層）
+  const box = h('<div class="file-pick"></div>')
+  files.forEach((f, i) => {
+    const parts = f.path.split(/[\\/]/)
+    const name = parts.pop()
+    const dir = parts.slice(1).join(' / ')
+    box.appendChild(
+      h(`<label class="file-row"><input type="checkbox" data-i="${i}" checked>
+        <span class="fname" title="${esc(f.path)}">${dir ? `<span class="fdir">${esc(dir)} / </span>` : ''}${esc(name)}</span>
+        <span class="fsize">${fmtBytes(f.length)}</span></label>`),
+    )
+  })
+  return box
+}
+
+async function openDownload(it) {
+  const settings = window.store.settings()
+  const box = h(`<div class="dl-dialog">
+    <h3>下載</h3>
+    <div class="dl-title">${esc(it.title)}</div>
+    <div class="dl-body"></div>
+    <div class="dl-dir"><span class="muted">存到</span><span class="dir-path"></span><button class="small change-dir">${ic('folder')}變更</button></div>
+    <div class="modal-actions">
+      <button class="ext" title="交給電腦上的 BT 軟體（qBittorrent 等）">${ic('open')}用外部 BT 程式</button>
+      <button class="copy-mg">${ic('magnet')}複製磁力</button>
+      <span class="grow"></span>
+      <button class="cancel">取消</button>
+      <button class="primary start" disabled>${ic('download')}開始下載</button>
+    </div>
+  </div>`)
+  let dir = settings.downloadDir
+  let alive = true
+  const m = modal(box, { wide: true, onClose: () => (alive = false) })
+  const body = box.querySelector('.dl-body')
+  const dirEl = box.querySelector('.dir-path')
+  const startBtn = box.querySelector('.start')
+  dirEl.textContent = dir
+  box.querySelector('.change-dir').onclick = async () => {
+    const d = await window.hana.pickDir(dir)
+    if (d) dirEl.textContent = dir = d
+  }
+  box.querySelector('.cancel').onclick = m.close
+  box.querySelector('.copy-mg').onclick = () => copy(it.magnet, '已複製磁力連結')
+  box.querySelector('.ext').onclick = () => {
+    window.hana.external(it.magnet)
+    m.close()
+  }
+  const st = h('<div class="center small-center"><div class="spinner"></div><span class="st">讀取種子資訊…</span></div>')
+  body.appendChild(st)
+  let info
+  try {
+    info = await resolveInfo(it, (s) => (st.querySelector('.st').textContent = s))
+  } catch (e) {
+    if (!alive) return
+    body.replaceChildren(errorBox('拿不到種子資訊：' + errMsg(e) + '。可以改用外部 BT 程式。'))
+    return
+  }
+  if (!alive) return
+  const tree = fileTree(info.files)
+  const summary = h('<div class="pick-summary"></div>')
+  const tools = h(`<div class="pick-tools"><button class="small all">全選</button><button class="small none">全不選</button><button class="small videos">只選影片</button></div>`)
+  const update = () => {
+    const sel = [...tree.querySelectorAll('input:checked')].map((c) => Number(c.dataset.i))
+    const size = sel.reduce((s, i) => s + info.files[i].length, 0)
+    summary.innerHTML = `${info.files.length} 個檔案，已選 <b>${sel.length}</b> 個，共 <b>${fmtBytes(size)}</b>`
+    startBtn.disabled = !sel.length
+    return sel
+  }
+  tree.addEventListener('change', update)
+  const setAll = (fn) => {
+    tree.querySelectorAll('input').forEach((c) => (c.checked = fn(info.files[Number(c.dataset.i)])))
+    update()
+  }
+  tools.querySelector('.all').onclick = () => setAll(() => true)
+  tools.querySelector('.none').onclick = () => setAll(() => false)
+  tools.querySelector('.videos').onclick = () => setAll((f) => /\.(mkv|mp4|avi|ts|m2ts|webm|mov|flv|wmv|rmvb)$/i.test(f.path))
+  body.replaceChildren(summary, info.files.length > 1 ? tools : '', tree)
+  update()
+  startBtn.onclick = async () => {
+    const selected = update()
+    startBtn.disabled = true
+    try {
+      const r = await window.hana.dl.add({
+        magnet: it.magnet,
+        info,
+        selected: selected.length === info.files.length ? null : selected,
+        dir,
+        title: it.title,
+        topic: it.path || '',
+      })
+      m.close()
+      toast(r.existed ? '這個資源已經在下載清單裡' : '已加入下載', { label: '查看', run: () => go('#/downloads') })
+    } catch (e) {
+      startBtn.disabled = false
+      toast('加入失敗：' + errMsg(e))
+    }
+  }
+}
+
+// ================= 追番（訂閱關鍵字） =================
+function follows() {
+  return window.store.get('follows', [])
+}
+function isFollowed(key) {
+  return follows().some((f) => f.key === key)
+}
+function toggleFollow(entry) {
+  let list = follows()
+  if (list.some((f) => f.key === entry.key)) {
+    list = list.filter((f) => f.key !== entry.key)
+    toast('已取消追番')
+  } else {
+    list = [{ ...entry, added: Date.now(), seen: '' }, ...list]
+    toast('已加入追番')
+  }
+  window.store.set('follows', list)
+  return list.some((f) => f.key === entry.key)
+}
+function markSeen(key, date) {
+  const list = follows()
+  const f = list.find((x) => x.key === key)
+  if (f && date && date > (f.seen || '')) {
+    f.seen = date
+    window.store.set('follows', list)
+  }
+}
+
+// ================= 路由 =================
+let navStack = []
+function go(hash) {
+  location.hash = hash
+}
+function parseHash() {
+  const raw = location.hash.slice(1) || '/home'
+  const [p, qs] = raw.split('?')
+  return { page: p.replace(/^\//, '') || 'home', q: Object.fromEntries(new URLSearchParams(qs || '')) }
+}
+function goBack() {
+  if (navStack.length > 1) history.back()
+  else go('#/home')
+}
+backbar.querySelector('.back-btn').onclick = goBack
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 3) {
+    e.preventDefault()
+    goBack()
+  }
+})
+window.addEventListener('keydown', (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)
+  if ((e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !typing)) {
+    if (document.querySelector('.modal-backdrop')) return
+    e.preventDefault()
+    goBack()
+  } else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    if (parseHash().page === 'search') document.querySelector('.search-box input')?.focus()
+    else go('#/search')
+  }
+})
+
+const scrollMemo = new Map()
+let renderId = 0
+function render() {
+  const { page, q } = parseHash()
+  const key = location.hash
+  if (navStack[navStack.length - 2] === key) navStack.pop()
+  else if (navStack[navStack.length - 1] !== key) navStack.push(key)
+  if (navStack.length > 50) navStack = navStack.slice(-50)
+
+  const tab = TABS.includes(page) ? page : page === 'anime' ? (q.from || 'week') : page === 'topic' ? '' : 'home'
+  document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab))
+  backbar.classList.toggle('show', !TABS.includes(page))
+  renderId++
+  view.replaceChildren()
+  scroller.scrollTop = 0
+  const pages = { home: pageHome, browse: pageBrowse, week: pageWeek, search: pageSearch, follow: pageFollow, downloads: pageDownloads, settings: pageSettings, topic: pageTopic, anime: pageAnime }
+  ;(pages[page] || pageHome)(q)
+}
+window.addEventListener('hashchange', render)
+
+// ================= 首頁 =================
+async function pageHome() {
+  view.appendChild(h('<h1>首頁</h1>'))
+  // 今日新番
+  const today = ((new Date().getDay() + 6) % 7) + 1
+  const sec = h(`<section><h2>今日新番 · ${WEEK[today]}<span class="more">完整時間表 ›</span></h2></section>`)
+  sec.querySelector('.more').onclick = () => go('#/week')
+  const row = h('<div class="row"></div>')
+  row.appendChild(loading())
+  sec.appendChild(row)
+  view.appendChild(sec)
+  window.site
+    .fetchCalendar()
+    .then((days) => {
+      const d = days.find((x) => x.weekday === today)
+      row.replaceChildren(...(d?.items || []).slice(0, 20).map((a) => animeCard(a)))
+      if (!d?.items.length) row.replaceChildren(h('<div class="muted pad">今天沒有新番</div>'))
+    })
+    .catch((e) => row.replaceChildren(errorBox('新番時間表讀不到：' + errMsg(e))))
+
+  // 追番有更新
+  const fl = follows()
+  if (fl.length) {
+    const fsec = h('<section><h2>追番更新<span class="more">全部追番 ›</span></h2><div class="follow-strip"></div></section>')
+    fsec.querySelector('.more').onclick = () => go('#/follow')
+    view.appendChild(fsec)
+    followStrip(fsec.querySelector('.follow-strip'), fl.slice(0, 8))
+  }
+
+  const latest = h('<section><h2>最新資源<span class="more">依分類瀏覽 ›</span></h2></section>')
+  latest.querySelector('.more').onclick = () => go('#/browse')
+  const cats = h('<div class="cat-tiles"></div>')
+  for (const s of SORTS.slice(1)) {
+    const t = h(`<button class="cat-tile" style="--c:${s.color}">${esc(s.name)}</button>`)
+    t.onclick = () => go(`#/browse?sort=${s.id}`)
+    cats.appendChild(t)
+  }
+  latest.appendChild(cats)
+  view.appendChild(latest)
+  feed(latest, {}, { maxPages: 3 })
+}
+
+function animeCard(a, from = 'week') {
+  const followed = isFollowed('bgm:' + a.id)
+  const el = h(`<div class="card" tabindex="0">
+    <div class="cover"><img loading="lazy" referrerpolicy="no-referrer" alt="">${a.score ? `<span class="score">${a.score.toFixed(1)}</span>` : ''}${followed ? `<span class="fav-mark">${ic('heart')}</span>` : ''}</div>
+    <div class="name" title="${esc(a.jp)}">${esc(a.name)}</div>
+    <div class="sub">${a.watchers ? `${a.watchers.toLocaleString()} 人在看` : esc(a.airDate)}</div>
+  </div>`)
+  const img = el.querySelector('img')
+  if (a.cover) img.src = a.cover
+  else img.remove()
+  const open = () => go(`#/anime?${new URLSearchParams({ id: a.id, name: a.name, jp: a.jp, cover: a.cover || '', from })}`)
+  el.onclick = open
+  el.onkeydown = (e) => e.key === 'Enter' && open()
+  return el
+}
+
+// ================= 分類 =================
+async function pageBrowse(q) {
+  const sort = Number(q.sort) || 0
+  const team = Number(q.team) || 0
+  const parent = SORT_INFO[sort]?.parent ?? 0
+  const set = (patch) => {
+    const n = { sort, team, ...patch }
+    const p = new URLSearchParams()
+    if (n.sort) p.set('sort', n.sort)
+    if (n.team) p.set('team', n.team)
+    location.replace('#/browse' + (p.toString() ? '?' + p : ''))
+  }
+  view.appendChild(h('<h1>分類</h1>'))
+  const filters = h('<div class="filters"></div>')
+  view.appendChild(filters)
+  filters.appendChild(chips('類別', SORTS.map((s) => [s.id, s.name]), parent, (v) => set({ sort: v })))
+  const subs = SORTS.find((s) => s.id === parent)?.subs
+  if (subs) filters.appendChild(chips('子類', [[parent, '全部'], ...subs.map((s) => [s.id, s.name])], sort, (v) => set({ sort: v })))
+
+  // 字幕組：常用的直接點，其他從下拉選
+  const teamRow = chips('字幕組', [[0, '全部'], ...POPULAR_TEAMS], team, (v) => set({ team: v }))
+  const sel = h('<select class="team-select"><option value="">更多字幕組…</option></select>')
+  teamRow.appendChild(sel)
+  filters.appendChild(teamRow)
+  window.site
+    .fetchTeams()
+    .then((teams) => {
+      for (const [id, name] of teams) sel.appendChild(h(`<option value="${id}">${esc(name)}</option>`))
+      if (team && !POPULAR_TEAMS.some(([id]) => id === team)) {
+        sel.value = String(team)
+        sel.classList.add('on')
+      }
+    })
+    .catch(() => {})
+  sel.onchange = () => sel.value && set({ team: Number(sel.value) })
+
+  feed(view, { sort, team }, { onTeam: (t) => set({ team: t.id }) })
+}
+
+// ================= 新番時間表 =================
+async function pageWeek(q) {
+  const today = ((new Date().getDay() + 6) % 7) + 1
+  const day = Number(q.d) || today
+  view.appendChild(h('<h1>新番時間表</h1>'))
+  view.appendChild(h('<p class="muted hint-line">資料來自 bangumi.tv 每日放送，點作品會在資源站搜尋這部的種子。</p>'))
+  const tabs = h('<div class="week-tabs"></div>')
+  for (let i = 1; i <= 7; i++) {
+    const b = h(`<button class="${i === day ? 'on' : ''}">${WEEK[i].replace('星期', '週')}${i === today ? '<i>今天</i>' : ''}</button>`)
+    b.onclick = () => location.replace(`#/week?d=${i}`)
+    tabs.appendChild(b)
+  }
+  view.appendChild(tabs)
+  const grid = h('<div class="grid"></div>')
+  view.appendChild(loading())
+  const id = renderId
+  try {
+    const days = await window.site.fetchCalendar()
+    if (id !== renderId) return
+    view.lastChild.remove()
+    const d = days.find((x) => x.weekday === day)
+    grid.append(...(d?.items || []).map((a) => animeCard(a)))
+    view.appendChild(grid)
+  } catch (e) {
+    if (id !== renderId) return
+    view.lastChild.replaceWith(errorBox(errMsg(e), render))
+  }
+}
+
+// ================= 作品頁（從時間表 / 追番點進來） =================
+function cleanName(s) {
+  return String(s || '')
+    .replace(/[：:！!？?。．·・‧、，,「」『』【】\[\]()（）~～\-—_/]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+/** 從作品名猜搜尋關鍵字：先試完整名稱，沒結果就縮短，再試日文名 */
+function keywordCandidates(name, jp) {
+  const c = cleanName(name)
+  const out = [c]
+  const main = c.replace(/\s*(第\s*[0-9一二三四五六七八九十]+\s*(季|期|部分|部|クール|章)|Season\s*\d+|S\d+|\d+(st|nd|rd|th)\s*Season|Part\s*\d+|2nd|3rd)\b.*$/i, '').trim()
+  if (main && main !== c) out.push(main)
+  const first = main.split(' ')[0]
+  if (first && first.length >= 2 && !out.includes(first)) out.push(first)
+  if (first && first.length > 8) out.push(first.slice(0, 8))
+  const j = cleanName(jp)
+  if (j && j !== c) {
+    out.push(j)
+    const jf = j.split(' ')[0]
+    if (jf.length >= 3 && jf !== j) out.push(jf)
+  }
+  return [...new Set(out.filter(Boolean))]
+}
+
+async function pageAnime(q) {
+  const key = 'bgm:' + q.id
+  const kwCache = window.store.get('kw', {})
+  const followed = follows().find((f) => f.key === key)
+  const head = h(`<div class="detail-head">
+    ${q.cover ? `<img class="poster" referrerpolicy="no-referrer" src="${esc(q.cover)}" alt="">` : ''}
+    <div class="meta">
+      <h1>${esc(q.name)}</h1>
+      ${q.jp && q.jp !== q.name ? `<div class="muted">${esc(q.jp)}</div>` : ''}
+      <div class="kw-row"><span class="muted">搜尋關鍵字</span><input class="kw-input" spellcheck="false"><button class="small kw-go">${ic('search')}重新搜尋</button></div>
+      <div class="muted kw-tip">用空白分開的字會「全部都要有」，用 | 分開是「其中一個有就好」。</div>
+      <div class="actions">
+        <button class="follow-btn ${followed ? 'is-on' : ''}">${ic('heart')}<span>${followed ? '已追番' : '追番'}</span></button>
+        <button class="bgm-btn">${ic('open')}bangumi 頁面</button>
+      </div>
+    </div>
+  </div>`)
+  view.appendChild(head)
+  head.querySelector('.bgm-btn').onclick = () => window.hana.external(`https://bgm.tv/subject/${q.id}`)
+  const input = head.querySelector('.kw-input')
+  const body = h('<div></div>')
+  view.appendChild(body)
+  const id = renderId
+
+  let keyword = followed?.keyword || kwCache[key] || ''
+  if (!keyword) {
+    body.appendChild(loading('找這部作品的資源…'))
+    for (const k of keywordCandidates(q.name, q.jp)) {
+      try {
+        const r = await window.site.fetchList({ keyword: k })
+        if (id !== renderId) return
+        if (r.items.length) {
+          keyword = k
+          break
+        }
+      } catch {}
+    }
+    if (id !== renderId) return
+    keyword = keyword || cleanName(q.name)
+    kwCache[key] = keyword
+    window.store.set('kw', kwCache)
+  }
+  input.value = keyword
+
+  const followBtn = head.querySelector('.follow-btn')
+  followBtn.onclick = () => {
+    const on = toggleFollow({ key, name: q.name, jp: q.jp, cover: q.cover, keyword: input.value.trim() || keyword, bgm: q.id })
+    followBtn.classList.toggle('is-on', on)
+    followBtn.querySelector('span').textContent = on ? '已追番' : '追番'
+  }
+  const rerun = () => {
+    const k = input.value.trim()
+    if (!k) return
+    kwCache[key] = k
+    window.store.set('kw', kwCache)
+    const list = follows()
+    const f = list.find((x) => x.key === key)
+    if (f) {
+      f.keyword = k
+      window.store.set('follows', list)
+    }
+    showResults(body, k, key)
+  }
+  head.querySelector('.kw-go').onclick = rerun
+  input.onkeydown = (e) => e.key === 'Enter' && rerun()
+  showResults(body, keyword, key)
+}
+
+/** 某個關鍵字的資源：可以在本地用字幕組、畫質、語言篩選 */
+function showResults(body, keyword, followKey) {
+  body.replaceChildren()
+  const state = { team: '', res: '', lang: '', pack: '' }
+  const bar = h('<div class="filters local-filters"></div>')
+  body.appendChild(bar)
+  const teams = new Map()
+  const seen = followKey ? follows().find((f) => f.key === followKey)?.seen || '' : ''
+  let newest = ''
+  let f = null
+  const drawBar = () => {
+    bar.replaceChildren()
+    const teamOpts = [['', '全部'], ...[...teams.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 18).map(([k, v]) => [k, `${v.name} (${v.n})`])]
+    if (teams.size > 1) bar.appendChild(chips('字幕組', teamOpts, state.team, (v) => ((state.team = v), drawBar(), f.refilter())))
+    bar.appendChild(chips('畫質', [['', '全部'], ['4K', '4K'], ['1080P', '1080P'], ['720P', '720P']], state.res, (v) => ((state.res = v), drawBar(), f.refilter())))
+    bar.appendChild(chips('字幕', [['', '全部'], ['繁中', '繁中'], ['簡中', '簡中'], ['簡繁', '簡繁']], state.lang, (v) => ((state.lang = v), drawBar(), f.refilter())))
+    bar.appendChild(chips('類型', [['', '全部'], ['single', '單集'], ['合集', '合集']], state.pack, (v) => ((state.pack = v), drawBar(), f.refilter())))
+  }
+  const filter = (it) => {
+    const tags = Object.fromEntries(titleTags(it.title).map(([k, v]) => [k, v]))
+    if (state.team && (it.team ? 't' + it.team.id : 'u' + (it.user?.id || 0)) !== state.team) return false
+    if (state.res && tags.res !== state.res) return false
+    if (state.lang && tags.lang !== state.lang) return false
+    if (state.pack === '合集' && !tags.pack) return false
+    if (state.pack === 'single' && tags.pack) return false
+    return true
+  }
+  drawBar()
+  f = feed(body, { keyword }, {
+    filter,
+    empty: '找不到資源，試試改短一點的關鍵字',
+    isNew: followKey && seen ? (it) => it.date > seen : null,
+    onTeam: (t) => {
+      state.team = 't' + t.id
+      drawBar()
+      f.refilter()
+    },
+    onPage: (items) => {
+      for (const it of items) {
+        const k = it.team ? 't' + it.team.id : 'u' + (it.user?.id || 0)
+        const name = it.team?.name || it.user?.name || '未知'
+        const e = teams.get(k) || { name, n: 0 }
+        e.n++
+        teams.set(k, e)
+        if (it.date > newest) newest = it.date
+      }
+      drawBar()
+      if (followKey) markSeen(followKey, newest)
+    },
+  })
+}
+
+// ================= 搜尋 =================
+function pageSearch(q) {
+  view.appendChild(h('<h1>搜尋</h1>'))
+  const box = h(`<form class="search-box">
+    <input placeholder="作品名稱、字幕組、集數…（空白 = 而且，| = 或）" value="${esc(q.k || '')}" spellcheck="false" autocomplete="off">
+    <button class="primary" type="submit">${ic('search')}搜尋</button>
+  </form>`)
+  const input = box.querySelector('input')
+  const sugg = h('<div class="suggest"></div>')
+  view.append(box, sugg)
+  const sort = Number(q.sort) || 0
+  const order = q.order || 'date-desc'
+  const submit = (patch = {}) => {
+    const n = { k: input.value.trim(), sort, order, ...patch }
+    if (!n.k) return input.focus()
+    const p = new URLSearchParams({ k: n.k })
+    if (n.sort) p.set('sort', n.sort)
+    if (n.order !== 'date-desc') p.set('order', n.order)
+    const hist = [n.k, ...window.store.get('searches', []).filter((x) => x !== n.k)].slice(0, 20)
+    window.store.set('searches', hist)
+    const target = '#/search?' + p
+    if (location.hash === target) render()
+    else if (q.k) location.replace(target)
+    else go(target)
+  }
+  box.onsubmit = (e) => {
+    e.preventDefault()
+    submit()
+  }
+
+  // 輸入時顯示網站的熱門關鍵字建議
+  let suggTimer = null
+  input.oninput = () => {
+    clearTimeout(suggTimer)
+    const v = input.value.trim()
+    if (!v) return sugg.replaceChildren()
+    suggTimer = setTimeout(async () => {
+      try {
+        const list = JSON.parse(await window.hana.get(`${window.site.SITE}/topics/search-suggest/?q=${encodeURIComponent(v)}`))
+        if (input.value.trim() !== v) return
+        sugg.replaceChildren(
+          ...list.slice(0, 8).map((x) => {
+            const b = h(`<button class="sugg">${esc(x.search_keyword)}<i>${esc(x.search_count)}</i></button>`)
+            b.onclick = () => {
+              input.value = x.search_keyword
+              submit()
+            }
+            return b
+          }),
+        )
+      } catch {}
+    }, 250)
+  }
+
+  if (!q.k) {
+    const hist = window.store.get('searches', [])
+    if (hist.length) {
+      const sec = h('<section><h2>搜尋紀錄<span class="more">清除</span></h2><div class="tags hist"></div></section>')
+      sec.querySelector('.more').onclick = () => {
+        window.store.set('searches', [])
+        sec.remove()
+      }
+      for (const k of hist) {
+        const t = h(`<span>${esc(k)}</span>`)
+        t.onclick = () => {
+          input.value = k
+          submit()
+        }
+        sec.querySelector('.hist').appendChild(t)
+      }
+      view.appendChild(sec)
+    }
+    input.focus()
+    return
+  }
+  const filters = h('<div class="filters"></div>')
+  filters.appendChild(chips('類別', SORTS.map((s) => [s.id, s.name]), sort, (v) => submit({ sort: v })))
+  filters.appendChild(chips('排序', [['date-desc', '最新'], ['date-asc', '最舊'], ['rel', '相關度']], order, (v) => submit({ order: v })))
+  view.appendChild(filters)
+  const followKey = 'kw:' + q.k
+  const fb = h(`<div class="search-actions"><button class="follow-btn ${isFollowed(followKey) ? 'is-on' : ''}">${ic('heart')}<span>${isFollowed(followKey) ? '已追蹤這個關鍵字' : '追蹤這個關鍵字'}</span></button></div>`)
+  fb.firstElementChild.onclick = () => {
+    const on = toggleFollow({ key: followKey, name: q.k, keyword: q.k })
+    fb.firstElementChild.classList.toggle('is-on', on)
+    fb.querySelector('span').textContent = on ? '已追蹤這個關鍵字' : '追蹤這個關鍵字'
+  }
+  view.appendChild(fb)
+  feed(view, { keyword: q.k, sort, order }, { empty: '找不到符合的資源' })
+}
+
+// ================= 追番 =================
+function followStrip(container, list) {
+  for (const f of list) {
+    const el = h(`<div class="follow-card">
+      ${f.cover ? `<img referrerpolicy="no-referrer" src="${esc(f.cover)}" alt="">` : `<div class="kw-icon">${ic('search')}</div>`}
+      <div class="fc-main"><b>${esc(f.name)}</b><span class="muted fc-sub">檢查中…</span></div>
+    </div>`)
+    el.onclick = () => openFollow(f)
+    container.appendChild(el)
+    window.site
+      .fetchList({ keyword: f.keyword })
+      .then((r) => {
+        const fresh = r.items.filter((it) => !f.seen || it.date > f.seen)
+        const latest = r.items[0]
+        el.querySelector('.fc-sub').textContent = latest ? `最新：${latest.when}` : '還沒有資源'
+        if (f.seen && fresh.length) el.appendChild(h(`<span class="fc-new">${fresh.length >= r.items.length ? fresh.length + '+' : fresh.length} 新</span>`))
+      })
+      .catch(() => (el.querySelector('.fc-sub').textContent = '讀取失敗'))
+  }
+}
+function openFollow(f) {
+  if (f.bgm) go(`#/anime?${new URLSearchParams({ id: f.bgm, name: f.name, jp: f.jp || '', cover: f.cover || '', from: 'follow' })}`)
+  else go(`#/search?k=${encodeURIComponent(f.keyword)}`)
+}
+
+function pageFollow() {
+  const list = follows()
+  view.appendChild(h('<h1>追番</h1>'))
+  if (!list.length) {
+    view.appendChild(h(`<div class="center muted"><span>還沒有追番</span><span>在「新番時間表」點作品後按「追番」，或在搜尋結果按「追蹤這個關鍵字」。</span></div>`))
+    const b = h('<button class="primary">去看新番時間表</button>')
+    b.onclick = () => go('#/week')
+    view.lastChild.appendChild(b)
+    return
+  }
+  view.appendChild(h('<p class="muted hint-line">有新資源時會標「新」，點進去看過就會清掉。</p>'))
+  const grid = h('<div class="follow-grid"></div>')
+  view.appendChild(grid)
+  followStrip(grid, list)
+  grid.querySelectorAll('.follow-card').forEach((el, i) => {
+    const rm = h(`<button class="icon-btn fc-remove" title="取消追番">${ic('x')}</button>`)
+    rm.onclick = (e) => {
+      e.stopPropagation()
+      window.store.set('follows', follows().filter((x) => x.key !== list[i].key))
+      el.remove()
+      toast('已取消追番')
+    }
+    el.appendChild(rm)
+  })
+}
+
+// ================= 資源詳情 =================
+async function pageTopic(q) {
+  const path = q.p
+  view.appendChild(loading())
+  const id = renderId
+  let d
+  try {
+    d = await window.site.fetchDetail(path)
+  } catch (e) {
+    if (id !== renderId) return
+    view.replaceChildren(errorBox(errMsg(e), render))
+    return
+  }
+  if (id !== renderId) return
+  view.replaceChildren()
+  const tags = titleTags(d.title)
+  const item = { title: d.title, magnet: d.magnet, torrentUrl: d.torrentUrl, path }
+  const head = h(`<div class="topic-head">
+    <div class="topic-badges">${sortBadge(d.sort)}${tags.map(([k, v]) => `<span class="tt tt-${k}">${v}</span>`).join('')}</div>
+    <h1 class="topic-title">${esc(d.title)}</h1>
+    <div class="topic-meta">
+      ${d.team ? `<span class="team-link">${ic('users')}${esc(d.team.name)}</span>` : ''}
+      ${d.user ? `<span class="muted">發佈人 ${esc(d.user.name)}</span>` : ''}
+      <span class="muted">${esc(d.date)}</span>
+      <span class="muted">${esc(d.size)}</span>
+      <span class="muted">${d.files.length} 個檔案</span>
+    </div>
+    <div class="actions">
+      <button class="primary dl">${ic('download')}下載</button>
+      <button class="copy-mg">${ic('magnet')}複製磁力連結</button>
+      <button class="ext">${ic('open')}用外部 BT 程式</button>
+      ${d.torrentUrl ? `<button class="tor">${ic('file')}下載 .torrent</button>` : ''}
+      <button class="web">${ic('link')}在網頁開啟</button>
+    </div>
+  </div>`)
+  head.querySelector('.dl').onclick = () => openDownload(item)
+  head.querySelector('.copy-mg').onclick = () => copy(d.magnet, '已複製磁力連結')
+  head.querySelector('.ext').onclick = () => window.hana.external(d.magnet)
+  head.querySelector('.tor')?.addEventListener('click', () => window.hana.external(d.torrentUrl))
+  head.querySelector('.web').onclick = () => window.hana.external(window.site.SITE + path)
+  const team = head.querySelector('.team-link')
+  if (team) team.onclick = () => go(`#/browse?team=${d.team.id}`)
+  view.appendChild(head)
+
+  if (d.files.length) {
+    const sec = h(`<section><h2>檔案（${d.files.length}）</h2><div class="file-list"></div></section>`)
+    const box = sec.querySelector('.file-list')
+    const show = (n) => {
+      box.replaceChildren(...d.files.slice(0, n).map((f) => h(`<div class="file-item"><span class="ext">${esc(f.ext || '')}</span><span class="fname">${esc(f.name)}</span><span class="fsize">${esc(f.size)}</span></div>`)))
+      if (d.files.length > n) {
+        const more = h(`<button class="more-btn">顯示全部 ${d.files.length} 個檔案</button>`)
+        more.onclick = () => show(d.files.length)
+        box.appendChild(more)
+      }
+    }
+    show(30)
+    view.appendChild(sec)
+  }
+  if (d.description) {
+    const sec = h('<section><h2>介紹</h2><div class="nfo"></div></section>')
+    sec.querySelector('.nfo').innerHTML = d.description
+    view.appendChild(sec)
+  }
+}
+
+// ================= 下載管理 =================
+let dlList = []
+let dlListeners = new Set()
+window.hana.dl.onUpdate((list) => {
+  dlList = list
+  updateSidebar()
+  dlListeners.forEach((fn) => fn(list))
+})
+window.hana.dl.list().then((list) => {
+  dlList = list
+  updateSidebar()
+})
+
+function updateSidebar() {
+  const active = dlList.filter((j) => j.state === 'downloading' || j.state === 'meta')
+  const badge = document.getElementById('dl-badge')
+  badge.textContent = active.length || ''
+  const down = dlList.reduce((s, j) => s + j.speed, 0)
+  const up = dlList.reduce((s, j) => s + j.upSpeed, 0)
+  const mini = document.getElementById('speed-mini')
+  mini.innerHTML = active.length || up ? `<span>${ic('down')}${fmtSpeed(down)}</span><span>${ic('up')}${fmtSpeed(up)}</span>` : ''
+}
+
+const STATE_LABEL = { meta: '取得種子資訊', downloading: '下載中', paused: '已暫停', done: '已完成', seeding: '做種中', error: '錯誤' }
+
+function pageDownloads(q) {
+  const filter = q.f || 'all'
+  const settings = window.store.settings()
+  const head = h(`<div class="page-head"><h1>下載</h1><div class="head-tools">
+    <button class="small open-dir">${ic('folder')}開啟下載資料夾</button>
+    <button class="small pause-all">${ic('pause')}全部暫停</button>
+    <button class="small resume-all">${ic('play')}全部繼續</button>
+  </div></div>`)
+  head.querySelector('.open-dir').onclick = () => window.hana.openDir(settings.downloadDir)
+  head.querySelector('.pause-all').onclick = () => dlList.filter((j) => ['downloading', 'meta', 'seeding'].includes(j.state)).forEach((j) => window.hana.dl.pause(j.id))
+  head.querySelector('.resume-all').onclick = () => dlList.filter((j) => ['paused', 'error'].includes(j.state)).forEach((j) => window.hana.dl.resume(j.id))
+  view.appendChild(head)
+  const tabs = chips('', [['all', '全部'], ['active', '進行中'], ['done', '已完成']], filter, (v) => location.replace('#/downloads' + (v === 'all' ? '' : '?f=' + v)))
+  tabs.querySelector('.label').remove()
+  view.appendChild(tabs)
+  const box = h('<div class="task-list"></div>')
+  view.appendChild(box)
+  const rows = new Map()
+  const match = (j) => filter === 'all' || (filter === 'done' ? j.state === 'done' || j.state === 'seeding' : !(j.state === 'done' || j.state === 'seeding'))
+
+  function makeRow(j) {
+    const el = h(`<div class="task">
+      <div class="task-top"><span class="task-name"></span><span class="task-state"></span></div>
+      <div class="bar"><i></i></div>
+      <div class="task-bottom"><span class="task-info muted"></span><span class="grow"></span>
+        <button class="icon-btn t-toggle"></button>
+        <button class="icon-btn t-open" title="開啟檔案">${ic('play')}</button>
+        <button class="icon-btn t-folder" title="開啟資料夾">${ic('folder')}</button>
+        <button class="icon-btn t-topic" title="資源頁面">${ic('link')}</button>
+        <button class="icon-btn t-remove" title="刪除任務">${ic('trash')}</button>
+      </div>
+    </div>`)
+    el.querySelector('.t-open').onclick = async () => {
+      const r = await window.hana.dl.open(j.id)
+      if (r === 'not-found') toast('檔案還沒下載下來')
+      else if (r) toast('開不了：' + r)
+    }
+    el.querySelector('.t-folder').onclick = () => window.hana.dl.folder(j.id)
+    el.querySelector('.t-topic').onclick = () => j.topic && go(`#/topic?p=${encodeURIComponent(j.topic)}`)
+    el.querySelector('.t-remove').onclick = async () => {
+      const r = await confirmBox('刪除下載任務', esc(j.name || j.title), '刪除', { danger: true, check: '一併刪除已下載的檔案' })
+      if (r) window.hana.dl.remove(j.id, r.extra)
+    }
+    return el
+  }
+  function update(el, j) {
+    el.querySelector('.task-name').textContent = j.name || j.title
+    el.querySelector('.task-name').title = j.title || j.name
+    const st = el.querySelector('.task-state')
+    st.textContent = STATE_LABEL[j.state] || j.state
+    st.className = 'task-state st-' + j.state
+    el.className = 'task s-' + j.state
+    const pct = j.total ? Math.min(100, (j.done / j.total) * 100) : 0
+    el.querySelector('.bar i').style.width = pct.toFixed(1) + '%'
+    const parts = []
+    if (j.total) parts.push(`${fmtBytes(j.done)} / ${fmtBytes(j.total)}（${pct.toFixed(1)}%）`)
+    if (j.fileCount > 1) parts.push(`${j.files}/${j.fileCount} 個檔案`)
+    if (j.state === 'downloading') {
+      parts.push(`↓ ${fmtSpeed(j.speed)}`, `↑ ${fmtSpeed(j.upSpeed)}`, `${j.peers} 個節點`)
+      const eta = j.speed ? fmtEta((j.total - j.done) / j.speed) : ''
+      if (eta) parts.push('剩 ' + eta)
+    } else if (j.state === 'seeding') parts.push(`↑ ${fmtSpeed(j.upSpeed)}`, `已上傳 ${fmtBytes(j.uploaded)}`, `${j.peers} 個節點`)
+    else if (j.state === 'meta') parts.push(`${j.peers} 個節點`)
+    else if (j.state === 'error') parts.push(j.error)
+    else if (j.state === 'done' && j.finished) parts.push('完成於 ' + new Date(j.finished).toLocaleString())
+    el.querySelector('.task-info').textContent = parts.join(' · ')
+    const tg = el.querySelector('.t-toggle')
+    const running = ['downloading', 'meta', 'seeding'].includes(j.state)
+    tg.innerHTML = running ? ic('pause') : ic('play')
+    tg.title = running ? (j.state === 'seeding' ? '停止做種' : '暫停') : j.state === 'done' ? '做種' : '繼續'
+    tg.onclick = () => (running ? window.hana.dl.pause(j.id) : window.hana.dl.resume(j.id))
+    el.querySelector('.t-topic').style.display = j.topic ? '' : 'none'
+  }
+  function draw(list) {
+    if (!box.isConnected) return dlListeners.delete(draw)
+    const shown = list.filter(match)
+    const ids = new Set(shown.map((j) => j.id))
+    for (const [id, el] of rows) if (!ids.has(id)) (el.remove(), rows.delete(id))
+    shown.forEach((j, i) => {
+      let el = rows.get(j.id)
+      if (!el) {
+        el = makeRow(j)
+        rows.set(j.id, el)
+      }
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null)
+      update(el, j)
+    })
+    const empty = box.querySelector('.center')
+    if (!shown.length && !empty) box.appendChild(h(`<div class="center muted">${filter === 'done' ? '還沒有完成的下載' : '沒有下載任務，在資源上按「下載」就會出現在這裡'}</div>`))
+    else if (shown.length && empty) empty.remove()
+  }
+  dlListeners.add(draw)
+  draw(dlList)
+}
+
+// ================= 設定 =================
+function pageSettings() {
+  const s = window.store.settings()
+  view.appendChild(h('<h1>設定</h1>'))
+  const card = h(`<div class="settings">
+    <div class="set-row"><div><b>下載資料夾</b><div class="muted set-dir"></div></div><div class="set-ctl"><button class="small pick">${ic('folder')}變更</button><button class="small open">開啟</button></div></div>
+    <label class="set-row"><div><b>下載完繼續做種</b><div class="muted">讓其他人也能從你這裡下載（會持續上傳）</div></div><input type="checkbox" class="toggle seed"></label>
+    <div class="set-row"><div><b>下載速度上限</b><div class="muted">KB/s，0 = 不限制</div></div><input type="number" min="0" step="100" class="num down"></div>
+    <div class="set-row"><div><b>上傳速度上限</b><div class="muted">KB/s，0 = 不限制</div></div><input type="number" min="0" step="50" class="num up"></div>
+    <label class="set-row"><div><b>下載完成通知</b><div class="muted">右下角跳出系統通知</div></div><input type="checkbox" class="toggle notify"></label>
+  </div>`)
+  const dirEl = card.querySelector('.set-dir')
+  dirEl.textContent = s.downloadDir
+  card.querySelector('.pick').onclick = async () => {
+    const d = await window.hana.pickDir(window.store.settings().downloadDir)
+    if (d) {
+      await window.store.setSettings({ downloadDir: d })
+      dirEl.textContent = d
+      toast('已變更下載資料夾（之後新增的任務才會存到這裡）')
+    }
+  }
+  card.querySelector('.open').onclick = () => window.hana.openDir(window.store.settings().downloadDir)
+  const seed = card.querySelector('.seed')
+  seed.checked = !!s.seed
+  seed.onchange = () => window.store.setSettings({ seed: seed.checked })
+  const notify = card.querySelector('.notify')
+  notify.checked = s.notify !== false
+  notify.onchange = () => window.store.setSettings({ notify: notify.checked })
+  for (const [cls, key] of [['down', 'downLimit'], ['up', 'upLimit']]) {
+    const inp = card.querySelector('.' + cls)
+    inp.value = s[key] || 0
+    inp.onchange = () => window.store.setSettings({ [key]: Math.max(0, Number(inp.value) || 0) })
+  }
+  view.appendChild(card)
+
+  // 版本與更新
+  const upd = h(`<section><h2>版本與更新</h2><div class="settings">
+    <div class="set-row"><div><b>目前版本 <span class="cur-ver"></span></b><div class="muted upd-status">每次開啟程式都會自動檢查新版本</div></div><div class="set-ctl"><button class="small chk">${ic('refresh')}檢查更新</button></div></div>
+  </div><h2>更新紀錄</h2><div class="changelog"><div class="muted">讀取中…</div></div></section>`)
+  view.appendChild(upd)
+  window.hana.update.version().then((v) => (upd.querySelector('.cur-ver').textContent = v.packaged ? 'v' + v.version : `v${v.version}（開發版）`))
+  const status = upd.querySelector('.upd-status')
+  upd.querySelector('.chk').onclick = async () => {
+    status.textContent = '檢查中…'
+    try {
+      const r = await window.hana.update.check()
+      if (r) {
+        status.textContent = `有新版本 ${r.version}`
+        showUpdateBar(r)
+      } else status.textContent = '已經是最新版本'
+    } catch (e) {
+      status.textContent = '檢查失敗：' + errMsg(e)
+    }
+  }
+  window.hana.update
+    .changelog()
+    .then((list) => {
+      const box = upd.querySelector('.changelog')
+      box.replaceChildren()
+      if (!list.length) return box.appendChild(h('<div class="muted">還沒有發佈過版本</div>'))
+      window.hana.update.version().then((v) => {
+        for (const n of list) {
+          box.appendChild(h(`<div class="note-card"><div class="note-head"><b>${esc(n.version)}</b>${n.code === v.code ? '<span class="note-current">目前版本</span>' : ''}<span class="muted">${esc(n.date)}</span></div><div class="note-body">${esc(n.notes)}</div></div>`))
+        }
+      })
+    })
+    .catch((e) => upd.querySelector('.changelog').replaceChildren(h(`<div class="muted">讀不到更新紀錄：${esc(errMsg(e))}</div>`)))
+
+  view.appendChild(h(`<section><h2>關於</h2><div class="muted about">
+    資源來自動漫花園資源網（share.dmhy.org），新番時間表來自 bangumi.tv。<br>
+    下載使用內建 BT 引擎，也可以把磁力連結交給 qBittorrent 等外部程式。<br>
+    快捷鍵：Ctrl+F 搜尋、Alt+← / Backspace / 滑鼠側鍵 返回、F11 全螢幕。
+  </div></section>`))
+}
+
+// ================= 程式內更新 =================
+let updateBar = null
+async function showUpdateBar(r) {
+  if (updateBar?.isConnected) return
+  const current = await window.hana.update.version()
+  const bar = h(`<div class="update-bar">
+    <div><b>發現新版本 ${esc(r.version)}</b>（目前 v${esc(current.version)}）<div class="notes"></div><div class="status"></div></div>
+    <button class="primary">立即更新</button><button class="skip">略過這個版本</button><button class="later">稍後</button>
+  </div>`)
+  updateBar = bar
+  bar.querySelector('.notes').textContent = r.notes
+  const status = bar.querySelector('.status')
+  const primary = bar.querySelector('.primary')
+  const others = bar.querySelectorAll('.skip, .later')
+  const inApp = await window.hana.update.supported().catch(() => false)
+  let busy = false
+  primary.onclick = async () => {
+    // 開發版不能覆蓋自己，改用瀏覽器下載
+    if (!inApp) {
+      window.hana.external(r.url)
+      bar.remove()
+      return
+    }
+    if (busy) return
+    const active = dlList.filter((j) => ['downloading', 'meta', 'seeding'].includes(j.state)).length
+    if (active && !(await confirmBox('更新程式', `有 ${active} 個下載任務正在進行，更新時會暫時中斷，重新開啟後會自動接著下載。`, '繼續更新'))) return
+    busy = true
+    primary.textContent = '下載中…'
+    others.forEach((b) => (b.disabled = true))
+    try {
+      await window.hana.update.download(r.url, (p) => {
+        status.textContent = p >= 0 ? `下載中 ${p}%` : '下載中…'
+        if (p >= 100) status.textContent = '解壓縮中…'
+      })
+      status.textContent = '下載完成，程式會關閉並自動重新開啟'
+      primary.textContent = '安裝中…'
+      await window.hana.update.install()
+    } catch (err) {
+      busy = false
+      primary.textContent = '重試'
+      others.forEach((b) => (b.disabled = false))
+      status.textContent = '更新失敗：' + errMsg(err)
+    }
+  }
+  bar.querySelector('.skip').onclick = () => {
+    window.store.set('skippedUpdate', r.code)
+    bar.remove()
+  }
+  bar.querySelector('.later').onclick = () => bar.remove()
+  document.body.appendChild(bar)
+}
+
+async function autoCheckUpdate() {
+  try {
+    const r = await window.hana.update.check()
+    if (r && window.store.get('skippedUpdate') !== r.code) showUpdateBar(r)
+  } catch {}
+}
+
+// 更新完第一次開啟：顯示這版改了什麼
+async function showWhatsNew() {
+  try {
+    const v = await window.hana.update.version()
+    if (!v.packaged || !v.code) return
+    const last = window.store.get('lastVersion', 0)
+    window.store.set('lastVersion', v.code)
+    if (!last || last >= v.code) return
+    const list = await window.hana.update.changelog()
+    const notes = list.filter((n) => n.code > last && n.code <= v.code)
+    if (!notes.length) return
+    const m = modal(`<h3>已更新到 v${esc(v.version)}</h3>${notes.map((n) => `<div class="note-card"><div class="note-head"><b>${esc(n.version)}</b><span class="muted">${esc(n.date)}</span></div><div class="note-body">${esc(n.notes)}</div></div>`).join('')}<div class="modal-actions"><button class="primary ok">好</button></div>`)
+    m.box.querySelector('.ok').onclick = m.close
+  } catch {}
+}
+
+render()
+showWhatsNew()
+setTimeout(autoCheckUpdate, 4000)
+setInterval(autoCheckUpdate, 6 * 3600e3)

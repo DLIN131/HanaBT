@@ -1,0 +1,46 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    # 只改說明文件不用發新版（不然程式會跳出沒有內容的更新）
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          # 版本 1.0.<執行編號>：程式內更新用最後一段比新舊
+          $env:APP_VERSION = "1.0.${{ github.run_number }}"
+          node pack.js dist
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path dist/HanaBT-win32-x64/* -DestinationPath out/HanaBT-Windows.zip
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: HanaBT v1.0.${{ github.run_number }}
+          make_latest: true
+          files: out/HanaBT-Windows.zip
+          # 更新說明就是 commit 訊息
+          body: |
+            ${{ github.event.head_commit.message }}
+
+            ---
+            固定下載網址（永遠是最新版）：https://github.com/${{ github.repository }}/releases/latest/download/HanaBT-Windows.zip

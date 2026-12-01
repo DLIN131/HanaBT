@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src * data: blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <meta name="referrer" content="no-referrer" />
+  <title>HanaBT</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="hana.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="logo">
+      <svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6b9a" /><stop offset="1" stop-color="#c77dff" /></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#logo-grad)" /><path d="M16 7.5c1.6 2.3 1.6 4.4 0 6.3-1.6-1.9-1.6-4 0-6.3zM24.5 16c-2.3 1.6-4.4 1.6-6.3 0 1.9-1.6 4-1.6 6.3 0zM16 24.5c-1.6-2.3-1.6-4.4 0-6.3 1.6 1.9 1.6 4 0 6.3zM7.5 16c2.3-1.6 4.4-1.6 6.3 0-1.9 1.6-4 1.6-6.3 0z" /><circle cx="16" cy="16" r="1.8" /></svg>
+      <span>HanaBT</span>
+    </div>
+    <nav>
+      <a href="#/home" data-tab="home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9.5 9-7 9 7V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 22V12h6v10" /></svg>首頁</a>
+      <a href="#/browse" data-tab="browse"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></svg>分類</a>
+      <a href="#/week" data-tab="week"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>新番時間表</a>
+      <a href="#/search" data-tab="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5" /><path d="m21 21-4.6-4.6" /></svg>搜尋</a>
+      <a href="#/follow" data-tab="follow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>追番</a>
+      <a href="#/downloads" data-tab="downloads"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>下載<b class="nav-badge" id="dl-badge"></b></a>
+    </nav>
+    <a class="side-link" href="#/settings" data-tab="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>設定</a>
+    <div class="speed-mini" id="speed-mini"></div>
+  </aside>
+  <main id="scroller">
+    <div id="backbar"><button class="back-btn" title="返回（滑鼠側鍵、Alt+←、Backspace）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>返回</button></div>
+    <div id="view"></div>
+  </main>
+  <div id="toast"></div>
+  <script src="store.js"></script>
+  <script src="site.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

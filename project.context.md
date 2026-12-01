@@ -1,0 +1,42 @@
+# HanaBT 專案脈絡
+
+給之後接手的人（或 AI）看的技術細節與變更紀錄。改程式前先讀這份，改完補一筆變更紀錄。
+
+## 是什麼
+
+動漫花園資源網（share.dmhy.org）的 Windows 桌面版：分類瀏覽、新番時間表、搜尋、追番、資源詳情，內建 BT 下載。介面風格沿用 AniPlay 桌面版（側欄 + 卡片 + chips 篩選）。
+
+## 技術選擇
+
+- Electron 39（Node 22）+ WebTorrent 3.0.21：WebTorrent 3 要 Node ≥ 22，所以跟 GrabBox 一樣用 Electron 39。`lib/torrent.js` 直接從 GrabBox 複製（ESM 用 `await import('webtorrent')`）。
+- 打包：`node pack.js [輸出資料夾]`（@electron/packager 18.4.4），`asar.unpack: **/{*.node,*.dll}`（node-datachannel、utp-native 原生模組）。輸出 `dist/HanaBT-win32-x64`，打包前會把裡面的 `data/` 搬開再放回。
+- 沒有前端框架：`src/index.html` + `store.js`（紀錄）+ `site.js`（網站解析，包在 IIFE 裡，否則跟 app.js 的頂層 const 撞名）+ `app.js`（hash 路由與頁面）。`style.css` 是從 AniPlay 複製的基礎樣式，`hana.css` 是這個專案的元件。
+
+## 網站結構（2026-12 實測，沒有 Cloudflare）
+
+- 列表：`/topics/list/page/N`、`/topics/list/sort_id/2/page/N`、`/topics/list/team_id/816/page/N`；有關鍵字或同時指定分類 + 字幕組時用 `/topics/list/page/N?keyword=&sort_id=&team_id=&order=`（order：date-desc / date-asc / rel，只在有關鍵字時有效）。每頁 80 筆，有「下一頁」連結就還有。
+- 搜尋語法：空白 = AND，`|` = OR；網站會自動對應簡繁（「葬送的芙莉莲」「葬送的芙莉蓮」結果一樣）。
+- 列表表格 `#topic_list tbody tr` 九欄：日期（`<span style="display:none">2026/12/01 21:59</span>`）、分類 `a.sort-N`、標題（`.tag a` 字幕組 + `a[href*=/topics/view/]`）、磁力 `a.arrow-magnet`（base32 hash）+ `a.download-xl[data-magnet]`（hex hash）、大小、做種、下載、完成、發佈人。
+- 詳情頁：`.topic-main h3` 標題、`.resource-info li`、`#a_magnet`、`#tabs-1 a[href*=dl.dmhy.org]`（.torrent，`//` 開頭）、`.file_list li`（`.bt_file_size`）、`.topic-nfo`（介紹 HTML，用 `sanitize` 白名單清過再顯示）、`.user-sidebar` 裡的發佈人 / 字幕組。
+- `.torrent` 網址規則 `https://dl.dmhy.org/YYYY/MM/DD/<hex>.torrent`（日期 = 發佈日期），不用登入、不用 Referer。列表就能猜出網址；猜錯時讀詳情頁拿正確的；都不行才用磁力連結從 DHT 找（最多 2 分鐘）。
+- 字幕組清單：`/topics/advanced-search?team_id=0&sort_id=0&orderby=` 的 `#AdvSearchTeam option`（快取 7 天在 data 裡）。
+- 搜尋建議：`/topics/search-suggest/?q=` 回 JSON `[{search_keyword, search_count}]`。
+- 網站首頁的「每週番組」（`sunarray.push(...)`）停在 2023 年沒更新，所以新番時間表改用 bangumi.tv 的 `https://api.bgm.tv/calendar`（weekday.id 1=週一…7=週日；封面 http 要換成 https）。
+
+## 運作方式
+
+- 網路請求都由主程序 `net.fetch` 代抓（`site:get`），只允許 share.dmhy.org / dl.dmhy.org / api.bgm.tv；頁面用 DOMParser 解析。
+- 作品頁（從時間表點進來）：用 `keywordCandidates` 從 bangumi 名稱猜關鍵字（完整名稱 → 去掉「第二季」之類 → 第一段 → 日文名），第一個有結果的存到 data 的 `kw`，使用者可以改。結果在本地用字幕組 / 畫質 / 字幕語言 / 單集合集篩選（`titleTags` 從標題猜）。
+- 追番：`follows` 陣列（key = `bgm:<id>` 或 `kw:<關鍵字>`），`seen` = 看過的最新發佈時間，比它新的標「新」。
+- 下載：`lib/manager.js` 管任務（data/tasks.json），每秒推 `dl:update`。狀態 meta / downloading / paused / done / seeding / error。完成後預設停止並刪掉沒勾選檔案被撐大的部分（`cleanupUnselected`），設定可改成繼續做種。關閉程式時存 bitfield，下次啟動接著下載。
+- 資料位置：打包版在 exe 旁的 `data/`（hanabt-data.json、tasks.json、torrents/），開發時在專案的 `data/`。環境變數 `HANABT_DATA`、`HANABT_USERDATA` 可改位置，`HANABT_HIDDEN=1` 不顯示視窗（測試用）。
+- 預設下載資料夾：使用者「下載」資料夾底下的 `HanaBT`。
+
+## 測試
+
+- `node_modules/.bin/electron tools/test-ui.js <輸出資料夾> [pages|download]`：隱藏視窗、靜音，逐頁截圖到輸出資料夾，用獨立的 data / userData / 下載資料夾。download 會真的加一個任務、跑幾秒、暫停、連檔案刪掉。
+- 隱藏視窗截圖偶爾會是上一頁的殘影（只重繪變動的區域），判斷要以 log 裡的 DOM 數量為準。
+
+## 變更紀錄
+
+- v1.0.0（2026-12-01）：第一版。首頁（今日新番、最新資源）、分類（大類 / 子類 / 字幕組）、新番時間表、作品頁（自動找關鍵字 + 本地篩選）、搜尋（建議、紀錄、分類、排序）、追番、資源詳情（檔案清單、介紹）、內建 BT 下載（選檔、暫停 / 繼續、做種、速度限制、完成通知）、外部 BT 程式 / 複製磁力 / 下載 .torrent。

@@ -1,0 +1,19 @@
+{
+  "name": "hanabt",
+  "productName": "HanaBT",
+  "version": "1.0.0",
+  "description": "動畫 BT 資源瀏覽與下載（桌面版）",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "node pack.js"
+  },
+  "dependencies": {
+    "webtorrent": "3.0.21"
+  },
+  "devDependencies": {
+    "@electron/packager": "18.4.4",
+    "electron": "39.8.10"
+  }
+}
