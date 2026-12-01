@@ -24,6 +24,21 @@ packager({
   asar: { unpack: '**/{*.node,*.dll}' },
   icon: path.join(__dirname, 'src', 'icon.ico'),
   appVersion: version,
+  // app.getVersion() 讀的是程式裡 package.json 的 version，appVersion 只改 exe 的檔案資訊；
+  // 不改的話每個版本都自稱 1.0.0，程式內更新會一直提示同一版
+  afterCopy: [
+    (buildPath, _electronVersion, _platform, _arch, done) => {
+      try {
+        const p = path.join(buildPath, 'package.json')
+        const pkg = JSON.parse(fs.readFileSync(p, 'utf8'))
+        pkg.version = version
+        fs.writeFileSync(p, JSON.stringify(pkg, null, 2))
+        done()
+      } catch (e) {
+        done(e)
+      }
+    },
+  ],
   win32metadata: { CompanyName: 'HanaBT', FileDescription: 'HanaBT 動畫 BT 下載', ProductName: 'HanaBT' },
   ignore: [/^\/\.github($|\/)/, /^\/out($|\/)/, /^\/dist($|\/)/,/^\/data($|\/)/, /^\/tools($|\/)/, /^\/pack\.js$/, /^\/\.gitignore$/, /^\/README\.md$/, /^\/project\.context\.md$/],
 })

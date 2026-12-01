@@ -93,10 +93,22 @@ const ASSET = 'HanaBT-Windows.zip'
 // 測試用：HANABT_UPDATE_API 指到別的 releases/latest 網址
 const API = process.env.HANABT_UPDATE_API || `https://api.github.com/repos/${REPO}/releases`
 
-/** 目前版本的建置編號（打包時 appVersion = 1.0.N；開發時是 package.json 的版本） */
-// 用腳本方式啟動（electron 某檔案.js）時 app.getVersion() 會是 Electron 的版本，改讀 package.json
+/**
+ * 目前版本（1.0.<建置編號>）。打包版以 exe 旁的 version.txt 為準（pack.js 寫的，跟 Release 的 tag 一致）；
+ * v1.0.1、v1.0.2 打包時沒改程式裡的 package.json，app.getVersion() 都是 1.0.0，所以不能只靠它。
+ * 用腳本方式啟動（electron 某檔案.js）時 app.getVersion() 會是 Electron 的版本，改讀 package.json。
+ */
+let versionCache = ''
 function appVersion() {
-  return app.isPackaged ? app.getVersion() : require('./package.json').version
+  if (versionCache) return versionCache
+  if (app.isPackaged) {
+    try {
+      const v = fs.readFileSync(path.join(installDir, 'version.txt'), 'utf8').trim()
+      if (/^\d+\.\d+\.\d+$/.test(v)) return (versionCache = v)
+    } catch {}
+    return (versionCache = app.getVersion())
+  }
+  return (versionCache = require('./package.json').version)
 }
 
 function currentCode() {
