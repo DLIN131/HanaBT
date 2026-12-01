@@ -24,10 +24,18 @@ jobs:
       - name: Build Windows app
         shell: pwsh
         run: |
-          npm ci --no-audit --no-fund
+          # node-datachannel 要從 GitHub 下載預先編好的檔案，偶爾會失敗：重試 3 次
+          for ($i = 1; $i -le 3; $i++) {
+            npm ci --no-audit --no-fund
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($i -eq 3) { throw "npm ci 失敗" }
+            Write-Host "npm ci 失敗，15 秒後重試（第 $i 次）"
+            Start-Sleep -Seconds 15
+          }
           # 版本 1.0.<執行編號>：程式內更新用最後一段比新舊
           $env:APP_VERSION = "1.0.${{ github.run_number }}"
           node pack.js dist
+          if ($LASTEXITCODE -ne 0) { throw "打包失敗" }
           New-Item -ItemType Directory -Force out | Out-Null
           Compress-Archive -Path dist/HanaBT-win32-x64/* -DestinationPath out/HanaBT-Windows.zip
 
