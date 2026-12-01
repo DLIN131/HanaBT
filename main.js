@@ -5,6 +5,7 @@ const manager = require('./lib/manager')
 const updater = require('./updater')
 const stream = require('./lib/stream')
 const player = require('./lib/player')
+const { isDangerous } = require('./lib/safety')
 
 // 紀錄放在程式自己的資料夾（data/），方便整包備份；開發時放專案資料夾。
 // HANABT_DATA 可以指定別的位置（測試用，避免碰到正式資料）。
@@ -27,6 +28,8 @@ const DEFAULT_SETTINGS = {
   notify: true,
   player: '', // 外部播放器 exe（空白 = 自動找）
   streamKeep: 'ask', // 邊下邊播看完：ask / keep / delete
+  port: 0, // BT 連線埠（第一次啟動隨機挑一個固定下來）
+  scan: true, // 下載完成後用 Windows Defender 掃描
 }
 
 function loadStore() {
@@ -37,6 +40,13 @@ function loadStore() {
   }
   store.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) }
   if (!store.settings.downloadDir) store.settings.downloadDir = path.join(app.getPath('downloads'), 'HanaBT')
+  if (!store.settings.port) {
+    // 固定一個連線埠（20000–59999，避開常見的 6881 被封鎖的情況）
+    store.settings.port = 20000 + Math.floor(Math.random() * 40000)
+    try {
+      saveStore()
+    } catch {}
+  }
 }
 
 function saveStore() {
@@ -164,6 +174,11 @@ function setupIpc() {
   ipcMain.handle('dl:remove', (_e, id, withFiles) => manager.remove(id, withFiles))
   ipcMain.handle('dl:open', (_e, id) => {
     const f = manager.mainFile(id)
+    // 執行檔、腳本、捷徑不直接開（偽裝成影片的病毒最常見的手法），改成打開所在資料夾
+    if (f && isDangerous(f)) {
+      if (!process.env.HANABT_HIDDEN) shell.showItemInFolder(f) // 測試時不開檔案總管（畫面不能跳出東西）
+      return 'blocked'
+    }
     if (f && fs.existsSync(f)) return shell.openPath(f)
     return 'not-found'
   })
@@ -203,6 +218,12 @@ function setupIpc() {
     return stream.subtitles(id, index)
   })
   ipcMain.handle('player:detect', () => player.detect())
+  ipcMain.handle('net:info', () => manager.netInfo())
+  ipcMain.handle('net:refresh-trackers', () => manager.refreshTrackers())
+  ipcMain.handle('app:relaunch', () => {
+    app.relaunch()
+    app.quit()
+  })
   ipcMain.handle('player:open', (_e, target) => {
     if (!target.startsWith('http://127.0.0.1:')) throw new Error('只能開本機播放網址')
     return player.open(target, settings().player)
@@ -232,6 +253,10 @@ if (!process.env.HANABT_HIDDEN && !app.requestSingleInstanceLock()) {
       send('dl:update', list)
       if (ev?.finished && settings().notify && Notification.isSupported() && !process.env.HANABT_HIDDEN) {
         new Notification({ title: '下載完成', body: ev.finished.name || ev.finished.title }).show()
+      }
+      // 防毒掃描發現威脅：不管通知設定都要講
+      if (ev?.threat && Notification.isSupported() && !process.env.HANABT_HIDDEN) {
+        new Notification({ title: '⚠ Windows Defender 發現威脅', body: `${ev.threat.name || ev.threat.title}\n已交給 Windows Defender 處理，請到「下載」看詳情` }).show()
       }
     })
     stream.onSubtitles((id, index, payload) => send('stream:sub', { id, index, ...payload }))

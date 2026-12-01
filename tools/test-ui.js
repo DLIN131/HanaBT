@@ -9,6 +9,12 @@ process.env.HANABT_DATA = path.join(out, 'data')
 process.env.HANABT_USERDATA = path.join(out, 'userdata')
 fs.mkdirSync(process.env.HANABT_DATA, { recursive: true })
 fs.writeFileSync(path.join(process.env.HANABT_DATA, 'hanabt-data.json'), JSON.stringify({ settings: { downloadDir: path.join(out, 'downloads'), notify: false } }))
+// safety 模式：先放兩個假的已完成任務（一個防毒發現威脅、一個主要檔案是 .exe），檢查畫面和「開啟」會不會被擋
+if (process.argv[3] === 'safety') {
+  const dl = path.join(out, 'downloads')
+  const fake = (id, name, scan) => ({ id, name, title: `[Test] ${name}`, state: 'done', total: 100, done: 100, uploaded: 0, dir: dl, added: Date.now(), finished: Date.now(), infoHash: id, files: [{ path: name, length: 100, sel: true }], selected: null, scan })
+  fs.writeFileSync(path.join(process.env.HANABT_DATA, 'tasks.json'), JSON.stringify([fake('fakethreat', 'fake-01.mp4', { state: 'threat', detail: 'Threat  : Virus:DOS/EICAR_Test_File' }), fake('fakeexe', 'setup.exe', { state: 'clean' })]))
+}
 
 const { app, BrowserWindow } = require('electron')
 BrowserWindow.prototype.show = function () {}
@@ -128,6 +134,162 @@ app.whenReady().then(async () => {
       log('tasks left', await js('document.querySelectorAll(".task").length'))
       const left = fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []
       log('files left', JSON.stringify(left))
+    }
+
+    // 慢速提示：限速 20 KB/s 製造「很慢」，等提示出現、打開換版本
+    if (only === 'slow') {
+      const titles = [
+        '【喵萌奶茶屋】★10月新番★[葬送的芙莉蓮 / Sousou no Frieren][29][1080p][繁日雙語]',
+        '[GM-Team][国漫][一念永恒 第4季][Yi Nian Yong Heng 4th Season][2026][17-22][AVC][GB][1080P]',
+        '[ANi] Magical Explorer / 魔法★探險家 - 09 [1080P][Baha][WEB-DL][AAC AVC][CHT][MP4]',
+      ]
+      log('episodeInfo', JSON.stringify(await js(`${JSON.stringify(titles)}.map((t) => episodeInfo(t))`)))
+      await js('window.store.setSettings({ downLimit: 20 })')
+      await go('#/search?k=' + encodeURIComponent('ANi 1080P'))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10', 30000)
+      log('seed hints', await js('JSON.stringify([...document.querySelectorAll(".seed-hint")].map((e) => e.textContent))'))
+      log('pick', await js(`(() => { const s = (r) => Number(r.querySelector('.stat.seed').textContent) || 0; const r = [...document.querySelectorAll('.res')].sort((a, b) => s(b) - s(a))[0]; r.querySelector('.dl-btn').click(); return r.querySelector('.res-title').textContent })()`))
+      if (await waitFor(wc, '!!document.querySelector(".file-pick")', 60000)) {
+        log('dialog seeds line', await js('document.querySelector(".dl-seeds")?.textContent'))
+        await js('document.querySelector(".modal .start").click()')
+        await go('#/downloads')
+        const t0 = Date.now()
+        const slow = await waitFor(wc, '!!document.querySelector(".task-warn.slow")', 150000)
+        log('slow warning', slow, ((Date.now() - t0) / 1000).toFixed(0) + 's', await js('document.querySelector(".task-info")?.textContent'))
+        await shot(win, 'slow-1-warning')
+        if (slow) {
+          await js('document.querySelector(".task-warn .alt-now").click()')
+          await waitFor(wc, '!!document.querySelector(".alt-list .res") || !!document.querySelector(".alt-list .center")', 60000)
+          log('alternatives for', await js('document.querySelector(".alt-kw").value + " / 第 " + document.querySelector(".alt-ep").value + " 集"'))
+          log('alternatives', '\n' + (await js('[...document.querySelectorAll(".alt-list .res")].slice(0, 6).map((r) => "  " + r.querySelector(".stat.seed").textContent.trim() + " 做種  " + r.querySelector(".res-title").textContent).join("\\n") || document.querySelector(".alt-list").textContent')))
+          await shot(win, 'slow-2-alternatives')
+          await js('document.querySelector(".modal .cancel").click()')
+        }
+        const ids = await js('window.hana.dl.list().then((l) => l.map((j) => j.id))')
+        for (const id of ids) await js(`window.hana.dl.remove(${JSON.stringify(id)}, true)`)
+      }
+      await js('window.store.setSettings({ downLimit: 0 })')
+      await sleep(1000)
+      log('files left', JSON.stringify(fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []))
+    }
+
+    // 下載速度與安全
+    if (only === 'safety') {
+      // 1. 標題解析（換版本用）
+      const titles = [
+        '[ANi] Magical Explorer / 魔法★探險家 - 09 [1080P][Baha][WEB-DL][AAC AVC][CHT][MP4]',
+        '[LoliHouse] 罗梅莉亚战记 / Romelia Senki - 09 [WebRip 1080p HEVC-10bit AAC][简繁内封字幕]',
+        '【喵萌奶茶屋】★10月新番★[葬送的芙莉蓮 / Sousou no Frieren][29][1080p][繁日雙語]',
+        '[三明治摆烂组] 乱世千金倪亚·利斯顿 / Kyouran Reijou Nia Liston - 08 - [简日内嵌][WebRip AVC 8bit 1080P]',
+        '[GM-Team][国漫][一念永恒 第4季][Yi Nian Yong Heng 4th Season][2026][17-22][AVC][GB][1080P]',
+      ]
+      log('episodeInfo', JSON.stringify(await js(`${JSON.stringify(titles)}.map((t) => episodeInfo(t))`)))
+      log('sameEpisode', JSON.stringify(await js(`[sameEpisode('[ANi] X - 09 [1080P]', 9), sameEpisode('[X][09][1080p]', 9), sameEpisode('[X] Y - 19 [1080p]', 9), sameEpisode('[X][1080p][09v2]', 9), sameEpisode('X 第09話', 9), sameEpisode('X - 109 [1080P]', 9)]`)))
+      log('danger names', JSON.stringify(await js(`['a.mp4', 'b.exe', '第01集.mp4.exe', 'c.MKV  .scr', 'd.lnk', 'e.zip', 'f.ass'].map((n) => [n, isDangerousName(n), isDisguisedName(n), isArchiveName(n)])`)))
+
+      // 2. tracker 清單、固定連線埠
+      log('trackers before', JSON.stringify(await js('window.hana.net.info()')))
+      log('refresh trackers', await js('window.hana.net.refreshTrackers()'))
+      log('trackers after', JSON.stringify(await js('window.hana.net.info()')), 'saved file', fs.existsSync(path.join(out, 'data', 'trackers.json')))
+      log('settings port', await js('window.store.settings().port'))
+
+      // 3. 下載清單：假的威脅任務、.exe 任務按「開啟」
+      await go('#/downloads')
+      await waitFor(wc, 'document.querySelectorAll(".task").length >= 2', 10000)
+      log('threat warn', await js('document.querySelector(".task-warn.threat")?.textContent || "none"'))
+      await js('[...document.querySelectorAll(".task")].find((t) => /setup\\.exe/.test(t.textContent)).querySelector(".t-open").click()')
+      await waitFor(wc, '!!document.querySelector("#toast.show")', 5000)
+      log('open exe toast', await js('document.querySelector("#toast").textContent'))
+      await shot(win, 'safety-1-downloads')
+      for (const id of ['fakethreat', 'fakeexe']) await js(`window.hana.dl.remove(${JSON.stringify(id)}, false)`)
+
+      // 4. 列表的做種提示
+      await go('#/browse?sort=2&mode=list')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10', 30000)
+      log('seed hints on page 1', await js('JSON.stringify([...document.querySelectorAll(".seed-hint")].reduce((m, e) => (m[e.textContent] = (m[e.textContent] || 0) + 1, m), {}))'))
+
+      // 5. 含執行檔的資源：遊戲分類找一個有 .exe 的，只讀種子資訊、不下載
+      await go('#/browse?sort=17')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 5', 30000)
+      let found = false
+      for (let i = 0; i < 12 && !found; i++) {
+        await js(`document.querySelectorAll(".res")[${i}].querySelector(".dl-btn").click()`)
+        const ok = await waitFor(wc, '!!document.querySelector(".file-pick") || !!document.querySelector(".dl-body .error")', 40000)
+        const lvl = ok ? await js('document.querySelector(".safety")?.className || ""') : ''
+        if (/danger|disguise|caution/.test(lvl)) {
+          found = true
+          log('game resource', await js('document.querySelector(".dl-title").textContent'))
+          log('safety banner', lvl, await js('document.querySelector(".safety").textContent'))
+          log('danger rows', await js('document.querySelectorAll(".file-row.danger").length'), 'checked danger rows', await js('document.querySelectorAll(".file-row.danger input:checked").length'), 'total rows', await js('document.querySelectorAll(".file-row").length'))
+          await shot(win, 'safety-2-dialog')
+        }
+        await js('document.querySelector(".modal .cancel")?.click()')
+        await sleep(300)
+      }
+      log('found resource with exe', found)
+
+      // 6. 下載很慢 → 建議換版本：挑一個 0 人做種、不是剛發佈的單集
+      await go('#/search?k=' + encodeURIComponent('1080p'))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 20', 30000)
+      const slowPick = await js(`(() => {
+        const rows = [...document.querySelectorAll('.res')].filter((r) => r.querySelector('.seed-hint.none') && !/合集/.test(r.textContent))
+        const r = rows[0]
+        if (!r) return null
+        r.querySelector('.dl-btn').click()
+        return r.querySelector('.res-title').textContent
+      })()`)
+      log('slow pick', slowPick)
+      if (slowPick) {
+        const ok = await waitFor(wc, '!!document.querySelector(".file-pick")', 120000)
+        if (ok) {
+          await js('document.querySelector(".modal .start").click()')
+          await go('#/downloads')
+          const slow = await waitFor(wc, '!!document.querySelector(".task-warn.slow")', 120000)
+          log('slow warning shown', slow, await js('document.querySelector(".task-info")?.textContent'))
+          if (slow) {
+            await shot(win, 'safety-3-slow')
+            await js('document.querySelector(".task-warn .alt-now").click()')
+            await waitFor(wc, '!!document.querySelector(".alt-list .res") || !!document.querySelector(".alt-list .center")', 60000)
+            log('alternatives kw', await js('document.querySelector(".alt-kw").value + " / ep " + document.querySelector(".alt-ep").value'))
+            log('alternatives', await js('[...document.querySelectorAll(".alt-list .res")].slice(0, 5).map((r) => r.querySelector(".stat.seed").textContent + " " + r.querySelector(".res-title").textContent).join("\\n") || document.querySelector(".alt-list").textContent'))
+            await shot(win, 'safety-4-alternatives')
+            await js('document.querySelector(".modal .cancel").click()')
+          }
+          const ids = await js('window.hana.dl.list().then((l) => l.map((j) => j.id))')
+          for (const id of ids) await js(`window.hana.dl.remove(${JSON.stringify(id)}, true)`)
+        }
+      }
+
+      // 7. 下載完成 → 防毒掃描：挑一個小的、做種多的
+      await go('#/browse?sort=4&mode=list')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10', 30000)
+      const smallPick = await js(`(() => {
+        const mb = (t) => { const m = /([\\d.]+)\\s*(KB|MB|GB)/i.exec(t); return m ? Number(m[1]) * ({ KB: 1 / 1024, MB: 1, GB: 1024 })[m[2].toUpperCase()] : 1e9 }
+        const r = [...document.querySelectorAll('.res')].filter((r) => Number(r.querySelector('.stat.seed').textContent) >= 3).sort((a, b) => mb(a.querySelector('.size').textContent) - mb(b.querySelector('.size').textContent))[0]
+        if (!r) return null
+        r.querySelector('.dl-btn').click()
+        return r.querySelector('.size').textContent + ' ' + r.querySelector('.res-title').textContent
+      })()`)
+      log('small pick', smallPick)
+      if (smallPick && (await waitFor(wc, '!!document.querySelector(".file-pick")', 120000))) {
+        await js('document.querySelector(".modal .start").click()')
+        await go('#/downloads')
+        const scanned = await waitFor(wc, '/防毒掃描|Defender/.test(document.querySelector(".task")?.textContent || "")', 300000)
+        await sleep(3000)
+        log('after finish', scanned, await js('document.querySelector(".task-state")?.textContent'), await js('document.querySelector(".task-info")?.textContent'))
+        await shot(win, 'safety-5-scanned')
+        const ids = await js('window.hana.dl.list().then((l) => l.map((j) => j.id))')
+        for (const id of ids) await js(`window.hana.dl.remove(${JSON.stringify(id)}, true)`)
+      }
+      await sleep(1000)
+      const left = fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []
+      log('files left', JSON.stringify(left))
+
+      await go('#/settings')
+      await sleep(1500)
+      log('settings net', await js('document.querySelector(".net-port").textContent + " | " + document.querySelector(".trk-info").textContent'))
+      await js('document.querySelector(".net-port").scrollIntoView()')
+      await shot(win, 'safety-6-settings')
     }
 
     // 輸入框能不能打字：用真的鍵盤事件（sendInputEvent）打字，再讀值

@@ -163,6 +163,7 @@ function resRow(it, opts = {}) {
         <span class="stat leech" title="下載中">${ic('down')}${it.leech}</span>
         <span class="stat done" title="已完成">${ic('check')}${it.complete}</span>
         ${tags.map(([k, v]) => `<span class="tt tt-${k}">${v}</span>`).join('')}
+        ${seedHint(it)}
       </div>
     </div>
     <div class="res-actions">
@@ -287,7 +288,7 @@ function fileTree(files) {
     const name = parts.pop()
     const dir = parts.slice(1).join(' / ')
     box.appendChild(
-      h(`<label class="file-row"><input type="checkbox" data-i="${i}" checked>
+      h(`<label class="file-row ${isDangerousName(name) ? 'danger' : ''}"><input type="checkbox" data-i="${i}" ${isDangerousName(name) ? '' : 'checked'}>
         <span class="fname" title="${esc(f.path)}">${dir ? `<span class="fdir">${esc(dir)} / </span>` : ''}${esc(name)}</span>
         <span class="fsize">${fmtBytes(f.length)}</span></label>`),
     )
@@ -300,6 +301,8 @@ async function openDownload(it) {
   const box = h(`<div class="dl-dialog">
     <h3>下載</h3>
     <div class="dl-title">${esc(it.title)}</div>
+    ${it.seeds !== undefined ? `<div class="dl-seeds muted" title="網站只統計自己的 tracker，實際找得到的人通常更多">網站統計：${it.seeds} 人做種 · ${it.leech} 人下載中 ${seedHint(it)}</div>` : ''}
+    <div class="safety"></div>
     <div class="dl-body"></div>
     <div class="dl-dir"><span class="muted">存到</span><span class="dir-path"></span><button class="small change-dir">${ic('folder')}變更</button></div>
     <div class="modal-actions">
@@ -358,6 +361,12 @@ async function openDownload(it) {
   tools.querySelector('.none').onclick = () => setAll(() => false)
   tools.querySelector('.videos').onclick = () => setAll((f) => /\.(mkv|mp4|avi|ts|m2ts|webm|mov|flv|wmv|rmvb)$/i.test(f.path))
   body.replaceChildren(summary, info.files.length > 1 ? tools : '', tree)
+  const safe = safetyReport(info.files.map((f) => f.path), it.sort)
+  if (safe.level !== 'ok') {
+    const sf = box.querySelector('.safety')
+    sf.className = 'safety ' + safe.level
+    sf.innerHTML = safe.html
+  }
   update()
   const watchBtn = box.querySelector('.watch')
   watchBtn.disabled = !info.files.some((f) => isVideo(f.path))
@@ -1048,7 +1057,7 @@ async function pageTopic(q) {
     const sec = h(`<section><h2>檔案（${d.files.length}）</h2><div class="file-list"></div></section>`)
     const box = sec.querySelector('.file-list')
     const show = (n) => {
-      box.replaceChildren(...d.files.slice(0, n).map((f) => h(`<div class="file-item"><span class="ext">${esc(f.ext || '')}</span><span class="fname">${esc(f.name)}</span><span class="fsize">${esc(f.size)}</span></div>`)))
+      box.replaceChildren(...d.files.slice(0, n).map((f) => h(`<div class="file-item ${isDangerousName(f.name) ? 'danger' : ''}"><span class="ext">${esc(f.ext || '')}</span><span class="fname">${esc(f.name)}</span><span class="fsize">${esc(f.size)}</span></div>`)))
       if (d.files.length > n) {
         const more = h(`<button class="more-btn">顯示全部 ${d.files.length} 個檔案</button>`)
         more.onclick = () => show(d.files.length)
@@ -1056,6 +1065,8 @@ async function pageTopic(q) {
       }
     }
     show(30)
+    const safe = safetyReport(d.files.map((f) => f.name), d.sort)
+    if (safe.level !== 'ok') sec.insertBefore(h(`<div class="safety ${safe.level}">${safe.html}</div>`), box)
     view.appendChild(sec)
   }
   if (d.description) {
@@ -1120,13 +1131,16 @@ function pageDownloads(q) {
         <button class="icon-btn t-open" title="用預設程式開啟檔案">${ic('open')}</button>
         <button class="icon-btn t-folder" title="開啟資料夾">${ic('folder')}</button>
         <button class="icon-btn t-topic" title="資源頁面">${ic('link')}</button>
+        <button class="icon-btn t-alt" title="找同一集的其他版本（做種多的比較快）">${ic('refresh')}</button>
         <button class="icon-btn t-remove" title="刪除任務">${ic('trash')}</button>
       </div>
     </div>`)
     el.querySelector('.t-play').onclick = () => playTask(j.id)
+    el.querySelector('.t-alt').onclick = () => findAlternatives(j.title || j.name, j.topic)
     el.querySelector('.t-open').onclick = async () => {
       const r = await window.hana.dl.open(j.id)
       if (r === 'not-found') toast('檔案還沒下載下來')
+      else if (r === 'blocked') toast('這是執行檔／腳本，為了安全不直接開啟，已打開所在資料夾')
       else if (r) toast('開不了：' + r)
     }
     el.querySelector('.t-folder').onclick = () => window.hana.dl.folder(j.id)
@@ -1159,7 +1173,31 @@ function pageDownloads(q) {
     else if (j.state === 'meta') parts.push(`${j.peers} 個節點`)
     else if (j.state === 'error') parts.push(j.error)
     else if (j.state === 'done' && j.finished) parts.push('完成於 ' + new Date(j.finished).toLocaleString())
+    if (j.scan?.state === 'scanning') parts.push('防毒掃描中…')
+    else if (j.scan?.state === 'clean') parts.push('✓ 防毒掃描：安全')
+    else if (j.scan?.state === 'skipped') parts.push('防毒掃描略過')
     el.querySelector('.task-info').textContent = parts.join(' · ')
+    // 下載很慢：建議換版本；防毒發現威脅：紅色警告
+    let warn = el.querySelector('.task-warn')
+    const threat = j.scan?.state === 'threat'
+    const msg = threat
+      ? `<b>⚠ Windows Defender 發現威脅</b>，已交給 Defender 處理（隔離或刪除）。不要開啟這個任務的檔案。${j.scan.detail ? '<br><small>' + esc(j.scan.detail) + '</small>' : ''}`
+      : j.slow
+        ? '下載很慢（最近 30 秒平均不到 100 KB/s），做種的人可能很少。<button class="small alt-now">找同一集的其他版本</button>'
+        : ''
+    if (msg && !warn) {
+      warn = h('<div class="task-warn"></div>')
+      el.appendChild(warn)
+    }
+    if (warn) {
+      if (!msg) warn.remove()
+      else if (warn.dataset.msg !== msg) {
+        warn.dataset.msg = msg
+        warn.className = 'task-warn ' + (threat ? 'threat' : 'slow')
+        warn.innerHTML = msg
+        warn.querySelector('.alt-now')?.addEventListener('click', () => findAlternatives(j.title || j.name, j.topic))
+      }
+    }
     const tg = el.querySelector('.t-toggle')
     const running = ['downloading', 'meta', 'seeding'].includes(j.state)
     tg.innerHTML = running ? ic('pause') : ic('play')
@@ -1223,6 +1261,42 @@ function pageSettings() {
     inp.onchange = () => window.store.setSettings({ [key]: Math.max(0, Number(inp.value) || 0) })
   }
   view.appendChild(card)
+
+  // 連線（下載速度）與安全
+  const nets = h(`<section><h2>連線與安全</h2><div class="settings">
+    <div class="set-row"><div><b>BT 連線埠</b><div class="muted net-port">讀取中…</div></div><input type="number" min="1024" max="65000" class="num port-in"><button class="small port-apply">重新啟動套用</button></div>
+    <div class="set-row"><div><b>公開 tracker 清單</b><div class="muted trk-info">讀取中…</div></div><div class="set-ctl"><button class="small trk-refresh">${ic('refresh')}立即更新</button></div></div>
+    <label class="set-row"><div><b>下載完成後用 Windows Defender 掃描</b><div class="muted">發現病毒時 Defender 會自動隔離，並在下載清單顯示紅色警告</div></div><input type="checkbox" class="toggle scan-tg"></label>
+    <div class="set-row"><div><b>關於安全</b><div class="muted">選檔時執行檔（.exe、.scr、.bat…）預設不勾選並標紅色；「開啟檔案」不會直接執行程式。BT 下載時，同一個種子裡的人看得到你的 IP。</div></div></div>
+  </div></section>`)
+  const portIn = nets.querySelector('.port-in')
+  portIn.value = s.port || ''
+  const showNet = async () => {
+    const n = await window.hana.net.info()
+    nets.querySelector('.net-port').textContent = n.port
+      ? `目前使用 ${n.port}${n.fallback ? `（設定的 ${n.configured} 被佔用，暫時改用隨機的）` : ''}。固定的連線埠讓路由器自動開埠，別人比較容易連到你`
+      : `設定為 ${n.configured || '隨機'}（開始下載時才會開始監聽）`
+    nets.querySelector('.trk-info').textContent = `${n.trackers.count} 個，${n.trackers.updated ? '更新於 ' + new Date(n.trackers.updated).toLocaleString() : '還沒從網路更新（先用內建的）'}；每天自動更新，讓下載找到更多人`
+  }
+  showNet()
+  nets.querySelector('.port-apply').onclick = async () => {
+    const v = Math.round(Number(portIn.value))
+    if (!(v >= 1024 && v <= 65000)) return toast('連線埠要在 1024～65000 之間')
+    await window.store.setSettings({ port: v })
+    if (await confirmBox('重新啟動', '連線埠要重新啟動程式才會生效，進行中的下載重新開啟後會自動繼續。', '重新啟動')) window.hana.relaunch()
+  }
+  nets.querySelector('.trk-refresh').onclick = async (e) => {
+    const b = e.currentTarget
+    b.disabled = true
+    const n = await window.hana.net.refreshTrackers().catch(() => 0)
+    b.disabled = false
+    toast(n ? `已更新，共 ${n} 個 tracker` : '更新失敗')
+    showNet()
+  }
+  const scanTg = nets.querySelector('.scan-tg')
+  scanTg.checked = s.scan !== false
+  scanTg.onchange = () => window.store.setSettings({ scan: scanTg.checked })
+  view.appendChild(nets)
 
   // 播放
   const pl = h(`<section><h2>線上看</h2><div class="settings">

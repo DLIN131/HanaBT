@@ -275,7 +275,7 @@ async function pagePlay(q) {
     <div class="player-main">
       <div class="video-wrap">
         <video controls autoplay preload="auto"></video>
-        <div class="buffering"><div class="spinner"></div><span class="buf-text">準備中…</span></div>
+        <div class="buffering"><div class="spinner"></div><span class="buf-text">準備中…</span><button class="small buf-alt" style="display:none">太慢了？找同一集的其他版本</button></div>
         <div class="unsupported"></div>
       </div>
       <div class="dlbar" title="已下載的部分"><i></i></div>
@@ -302,6 +302,7 @@ async function pagePlay(q) {
   const hint = page.querySelector('.play-hint')
   const dlbar = page.querySelector('.dlbar i')
   const keepBtn = page.querySelector('.p-keep')
+  page.querySelector('.buf-alt').onclick = () => findAlternatives(st.title || st.name, st.topic)
   video.volume = window.store.get('volume', 1)
 
   // 集數清單（同一個種子裡的其他影片）
@@ -435,6 +436,7 @@ async function pagePlay(q) {
     info.textContent = parts.join(' · ')
     bufText.textContent = s.state === 'meta' ? '取得種子資訊…' : pct >= 100 ? '載入中…' : `緩衝中… ↓ ${fmtSpeed(s.speed)} · ${s.peers} 個節點`
     keepBtn.style.display = s.stream && pct < 100 ? '' : 'none'
+    page.querySelector('.buf-alt').style.display = s.slow ? '' : 'none'
   }
   tick()
   const timer = setInterval(tick, 1000)

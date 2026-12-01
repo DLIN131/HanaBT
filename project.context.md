@@ -32,6 +32,17 @@
 - 資料位置：打包版在 exe 旁的 `data/`（hanabt-data.json、tasks.json、torrents/），開發時在專案的 `data/`。環境變數 `HANABT_DATA`、`HANABT_USERDATA` 可改位置，`HANABT_HIDDEN=1` 不顯示視窗（測試用）。
 - 預設下載資料夾：使用者「下載」資料夾底下的 `HanaBT`。
 
+## 下載加速與安全（v1.0.7 起）
+
+- **tracker**：`lib/trackers.js` 每天從 ngosang/trackerslist `trackers_best.txt`（jsDelivr，失敗改 GitHub Pages）更新，存 `data/trackers.json`；加上內建 8 個，最多 60 個。用同一個陣列當 WebTorrent 的 `tracker.announce`，更新時原地改內容，之後加入的種子就用新的（私有種子 WebTorrent 不會加）。
+- **固定連線埠**：設定 `port` 第一次啟動隨機挑 20000–59999 存起來；DHT 用 port+1。啟動時先試 TCP+UDP 能不能綁，被佔用就退回隨機（設定頁會顯示）。改連線埠要重新啟動（`app:relaunch`）。WebTorrent 預設就有 UPnP / NAT-PMP、LSD、uTP、加密連線，maxConns 改成 100。使用者的防火牆已允許 dist 的 HanaBT.exe 連入。
+- **慢速偵測**：manager 每秒記每個下載中任務的已下載量，下載中超過 60 秒、最近 30 秒平均 < 100 KB/s 就 `slow`。下載清單顯示黃色提示 +「找同一集的其他版本」，播放頁的緩衝畫面也有按鈕。
+- **換版本**（`src/assist.js`）：`episodeInfo` 從標題抓作品名和集數（「- 09」「[09]」「第09話」「EP09」；作品名在括號裡的跳過第一個括號（字幕組）和畫質 / 語言標籤），搜兩頁、`sameEpisode` 過濾同一集、做種多的排前面。
+- **網站的做種數不可靠**：只算它自己的 tracker。實測網站寫 0 人做種的 ANi 新集，446 MB 幾十秒就下載完。所以列表只在「放了一天以上、做種 / 下載 / 完成都是 0」時標「可能沒人做種」，選檔視窗寫「網站統計：…」。真正慢不慢看量到的速度。
+- **危險檔案**：`lib/safety.js` 和 `src/assist.js` 同一份規則（改要兩邊一起改）：執行檔 / 腳本 / 捷徑（exe scr bat cmd com pif lnk msi vbs js ps1 hta jar reg dll…）、雙副檔名偽裝（.mp4.exe）、壓縮 / 映像檔（只提醒）。選檔時危險檔案標紅、預設不勾；資源頁檔案清單也標；遊戲分類的說明不同（遊戲本來就有 exe）。`dl:open` 的主要檔案優先挑影片，是危險檔案就只開所在資料夾、回 `blocked`（測試模式不開檔案總管）。
+- **防毒掃描**：`lib/scan.js` 下載完成後跑 `MpCmdRun.exe -Scan -ScanType 3 -File <檔案或多檔案種子的資料夾>`（不用系統管理員）。0 = 安全、2 = 發現威脅（Defender 自己隔離）、其他 = 略過（停用 / 其他防毒）。結果存在任務的 `scan`，下載清單顯示；威脅時跳系統通知（不管通知設定）。設定可關。測試時不要用 EICAR（會跳 Defender 通知到畫面上），用 `tools/test-ui.js safety` 的假任務測畫面。
+- 測試：`tools/test-ui.js <dir> safety`（標題解析、危險檔名、tracker 更新、假威脅任務、.exe 開啟被擋、遊戲資源警告、下載完成掃描）、`slow`（限速 20 KB/s 等慢速提示、開換版本）。
+
 ## 分類 → 動畫的「作品」分頁（v1.0.5 起）
 
 - 選「動畫」（sort=2、沒選字幕組）預設顯示作品封面牆，可切回「最新資源」（`mode=list`）；子類「季度全集」和字幕組篩選只在資源列表。
@@ -76,3 +87,4 @@
 - v1.0.4（2026-12-01）：修正版本號：v1.0.1～v1.0.3 打包時沒改程式內 package.json，app.getVersion() 都是 1.0.0，會一直提示更新。pack.js 用 afterCopy 寫入版本，updater 以 exe 旁的 version.txt 為準。
 - v1.0.5（2026-12-01）：分類 → 動畫新增「作品」分頁：依年份、季度（1/4/7/10 月）、類型（TV / 劇場版 / OVA / WEB）瀏覽，可依熱門、評分、播出日期排序。
 - v1.0.6（2026-12-01）：修正作品頁「搜尋關鍵字」框打不了字。原因：`input.onkeydown = (e) => e.key === "Enter" && rerun()` 對其他按鍵回傳 false，on 事件屬性回傳 false 等於 preventDefault。事件處理屬性一律寫成區塊、不回傳值（作品卡片的 onkeydown 也有同樣問題）。tools/test-ui.js 的 typing 模式用 sendInputEvent 真的打字驗證。
+- v1.0.7（2026-12-02）：下載加速（每天更新的公開 tracker、固定連線埠、慢速時建議同一集其他版本、列表標「可能沒人做種」）與安全（危險檔案警告與預設不勾、開啟檔案不執行程式、下載完成用 Windows Defender 掃描）。

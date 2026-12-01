@@ -277,3 +277,28 @@ button.small .ic { width: 15px; height: 15px; }
 .mode-tabs button:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
 .mode-tabs button.on { background: var(--accent-grad); color: #fff; font-weight: 600; }
 .mode-tabs .ic { width: 15px; height: 15px; }
+
+/* ================= 下載速度與安全 ================= */
+.seed-hint { font-size: 11px; padding: 1px 7px; border-radius: 5px; font-weight: 600; }
+.seed-hint.none { color: #ffb3b6; background: rgba(255, 92, 99, 0.14); border: 1px solid rgba(255, 92, 99, 0.35); }
+.seed-hint.few { color: #ffd47a; background: rgba(255, 212, 122, 0.1); border: 1px solid rgba(255, 212, 122, 0.3); }
+.seed-hint.fresh { color: #9fd8ff; background: rgba(143, 199, 255, 0.1); border: 1px solid rgba(143, 199, 255, 0.3); }
+.dl-seeds { font-size: 13px; margin: -6px 0 12px; display: flex; align-items: center; gap: 8px; }
+.safety { display: none; border-radius: var(--r-m); padding: 10px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.6; }
+.safety.caution { display: block; background: rgba(255, 212, 122, 0.08); border: 1px solid rgba(255, 212, 122, 0.35); color: #ffe2a0; }
+.safety.danger { display: block; background: rgba(255, 92, 99, 0.1); border: 1px solid rgba(255, 92, 99, 0.45); color: #ffc2c4; }
+.safety.disguise { display: block; background: rgba(255, 40, 60, 0.18); border: 1px solid rgba(255, 60, 80, 0.7); color: #ffd0d3; }
+.file-row.danger, .file-item.danger { background: rgba(255, 92, 99, 0.1); }
+.file-row.danger .fname, .file-item.danger .fname { color: #ff9a9e; }
+.file-row.danger .fname::before, .file-item.danger .fname::before { content: '⚠ 執行檔 '; font-weight: 700; color: var(--danger); }
+section > .safety { max-width: 1100px; }
+.task-warn { margin-top: 8px; padding: 8px 12px; border-radius: var(--r-s); font-size: 13px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; line-height: 1.5; }
+.task-warn.slow { background: rgba(255, 212, 122, 0.08); border: 1px solid rgba(255, 212, 122, 0.3); color: #ffe2a0; }
+.task-warn.threat { background: rgba(255, 60, 80, 0.16); border: 1px solid rgba(255, 60, 80, 0.6); color: #ffd0d3; display: block; }
+.task-warn small { color: var(--gray); white-space: pre-wrap; }
+.buffering .buf-alt { pointer-events: auto; background: rgba(20, 20, 28, 0.85); border: 1px solid var(--line-strong); }
+.alt-dialog .kw-row { margin: 4px 0 14px; flex-wrap: wrap; }
+.alt-list { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.alt-list .res { padding: 9px 12px; }
+.alt-dialog .alt-ep { flex: 0 0 90px; max-width: 90px; }
+.alt-dialog .alt-kw { flex: 1 1 260px; }

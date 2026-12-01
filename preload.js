@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld('hana', {
     open: (target) => ipcRenderer.invoke('player:open', target),
     pick: () => ipcRenderer.invoke('player:pick'),
   },
+  net: {
+    info: () => ipcRenderer.invoke('net:info'),
+    refreshTrackers: () => ipcRenderer.invoke('net:refresh-trackers'),
+  },
+  relaunch: () => ipcRenderer.invoke('app:relaunch'),
   update: {
     supported: () => ipcRenderer.invoke('update:supported'),
     version: () => ipcRenderer.invoke('update:version'),
