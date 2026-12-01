@@ -130,6 +130,51 @@ app.whenReady().then(async () => {
       log('files left', JSON.stringify(left))
     }
 
+    // 輸入框能不能打字：用真的鍵盤事件（sendInputEvent）打字，再讀值
+    if (only === 'typing') {
+      wc.focus()
+      const typeInto = async (sel, text) => {
+        const r = await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2), top: document.elementFromPoint(b.left + 20, b.top + b.height / 2)?.className || '' } })()`)
+        if (!r) return 'no element'
+        await sleep(300)
+        wc.sendInputEvent({ type: 'mouseDown', x: r.x, y: r.y, button: 'left', clickCount: 1 })
+        wc.sendInputEvent({ type: 'mouseUp', x: r.x, y: r.y, button: 'left', clickCount: 1 })
+        await sleep(200)
+        const focused = await js('document.activeElement?.className || document.activeElement?.tagName')
+        await js(`document.querySelector(${JSON.stringify(sel)}).select?.()`)
+        for (const ch of text) {
+          wc.sendInputEvent({ type: 'keyDown', keyCode: ch })
+          wc.sendInputEvent({ type: 'char', keyCode: ch })
+          wc.sendInputEvent({ type: 'keyUp', keyCode: ch })
+          await sleep(40)
+        }
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' })
+        await sleep(300)
+        return JSON.stringify({ topElement: r.top, focused, value: await js(`document.querySelector(${JSON.stringify(sel)}).value`), hash: await js('location.hash') })
+      }
+      await go('#/search')
+      await sleep(1500)
+      log('search page', await typeInto('.search-box input', 'abcx'))
+      await go('#/search?k=' + encodeURIComponent('ANi'))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 3', 30000)
+      log('search results page', await typeInto('.search-box input', 'abcx'))
+      await go('#/week')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 3', 30000)
+      await js('document.querySelector(".grid .card").click()')
+      await waitFor(wc, 'document.querySelector(".kw-input")?.value', 60000)
+      log('anime kw input', await typeInto('.kw-input', 'abcx'))
+      // 播放頁之後再回來打字（播放頁有全域鍵盤處理）
+      await go('#/browse?sort=2&y=2025&s=0&t=movie')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 3', 30000)
+      await js('document.querySelector(".grid .card").click()')
+      await waitFor(wc, 'document.querySelector(".kw-input")?.value', 60000)
+      log('movie kw input', await typeInto('.kw-input', 'abcx'))
+      await go('#/settings')
+      await sleep(1000)
+      log('settings number', await typeInto('.settings .num.down', '12x'))
+    }
+
     // 分類 → 動畫：作品（年份、季度、類型）
     if (only === 'works') {
       const count = () => js('document.querySelectorAll(".grid .card").length')

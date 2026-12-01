@@ -75,3 +75,4 @@
 - v1.0.3（2026-12-01）：邊下邊播（線上看）：程式內播放器、拖動優先下載、MKV 內封字幕、外掛字幕、續播 / 繼續觀看、合集選集、外部播放器、看完保留或刪除。
 - v1.0.4（2026-12-01）：修正版本號：v1.0.1～v1.0.3 打包時沒改程式內 package.json，app.getVersion() 都是 1.0.0，會一直提示更新。pack.js 用 afterCopy 寫入版本，updater 以 exe 旁的 version.txt 為準。
 - v1.0.5（2026-12-01）：分類 → 動畫新增「作品」分頁：依年份、季度（1/4/7/10 月）、類型（TV / 劇場版 / OVA / WEB）瀏覽，可依熱門、評分、播出日期排序。
+- v1.0.6（2026-12-01）：修正作品頁「搜尋關鍵字」框打不了字。原因：`input.onkeydown = (e) => e.key === "Enter" && rerun()` 對其他按鍵回傳 false，on 事件屬性回傳 false 等於 preventDefault。事件處理屬性一律寫成區塊、不回傳值（作品卡片的 onkeydown 也有同樣問題）。tools/test-ui.js 的 typing 模式用 sendInputEvent 真的打字驗證。

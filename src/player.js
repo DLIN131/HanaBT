@@ -313,7 +313,9 @@ async function pagePlay(q) {
     for (const e of eps) {
       const w = watchOf(st.infoHash, e.i)
       const b = h(`<button class="ep-row ${e.i === index ? 'on' : ''}" title="${esc(e.path)}"><span class="ep-name">${esc(baseName(e.path))}</span>${w && w.d ? `<i class="ep-prog"><b style="width:${Math.min(100, (w.t / w.d) * 100).toFixed(0)}%"></b></i>` : ''}</button>`)
-      b.onclick = () => e.i !== index && location.replace(`#/play?id=${encodeURIComponent(id)}&f=${e.i}`)
+      b.onclick = () => {
+    e.i !== index && location.replace(`#/play?id=${encodeURIComponent(id)}&f=${e.i}`)
+  }
       box.appendChild(b)
     }
     setTimeout(() => box.querySelector('.on')?.scrollIntoView({ block: 'center' }), 50)

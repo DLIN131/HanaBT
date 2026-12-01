@@ -535,7 +535,9 @@ function animeCard(a, from = 'week') {
   else img.remove()
   const open = () => go(`#/anime?${new URLSearchParams({ id: a.id, name: a.name, jp: a.jp, cover: a.cover || '', from })}`)
   el.onclick = open
-  el.onkeydown = (e) => e.key === 'Enter' && open()
+  el.onkeydown = (e) => {
+    e.key === 'Enter' && open()
+  }
   return el
 }
 
@@ -606,7 +608,9 @@ async function pageBrowse(q) {
       }
     })
     .catch(() => {})
-  sel.onchange = () => sel.value && set({ team: Number(sel.value) })
+  sel.onchange = () => {
+    sel.value && set({ team: Number(sel.value) })
+  }
 
   feed(view, { sort, team }, { onTeam: (t) => set({ team: t.id }) })
 }
@@ -621,7 +625,9 @@ async function browseWorks(filters, w, set) {
     older.value = String(w.y)
     older.classList.add('on')
   }
-  older.onchange = () => older.value && set({ y: Number(older.value) })
+  older.onchange = () => {
+    older.value && set({ y: Number(older.value) })
+  }
   yearRow.appendChild(older)
   filters.appendChild(yearRow)
   filters.appendChild(chips('季度', SEASONS, w.s, (v) => set({ s: v })))
@@ -792,7 +798,9 @@ async function pageAnime(q) {
     showResults(body, k, key)
   }
   head.querySelector('.kw-go').onclick = rerun
-  input.onkeydown = (e) => e.key === 'Enter' && rerun()
+  input.onkeydown = (e) => {
+    e.key === 'Enter' && rerun()
+  }
   showResults(body, keyword, key)
 }
 
@@ -1122,7 +1130,9 @@ function pageDownloads(q) {
       else if (r) toast('開不了：' + r)
     }
     el.querySelector('.t-folder').onclick = () => window.hana.dl.folder(j.id)
-    el.querySelector('.t-topic').onclick = () => j.topic && go(`#/topic?p=${encodeURIComponent(j.topic)}`)
+    el.querySelector('.t-topic').onclick = () => {
+    j.topic && go(`#/topic?p=${encodeURIComponent(j.topic)}`)
+  }
     el.querySelector('.t-remove').onclick = async () => {
       const r = await confirmBox('刪除下載任務', esc(j.name || j.title), '刪除', { danger: true, check: '一併刪除已下載的檔案' })
       if (r) window.hana.dl.remove(j.id, r.extra)
