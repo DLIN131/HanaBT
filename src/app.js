@@ -34,6 +34,7 @@ const ICONS = {
   down: '<path d="M12 5v14M19 12l-7 7-7-7" />',
   users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" />',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" /><path d="M21 3v5h-5" />',
+  tv: '<rect x="2" y="4" width="20" height="14" rx="2" /><path d="m10 8.5 4.5 2.5-4.5 2.5z" /><path d="M8 21h8" />',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />',
 }
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`
@@ -166,10 +167,12 @@ function resRow(it, opts = {}) {
     </div>
     <div class="res-actions">
       <button class="icon-btn copy" title="複製磁力連結">${ic('magnet')}</button>
+      <button class="play-btn" title="邊下載邊播放">${ic('play')}線上看</button>
       <button class="dl-btn">${ic('download')}下載</button>
     </div>
   </div>`)
   row.querySelector('.dl-btn').onclick = () => openDownload(it)
+  row.querySelector('.play-btn').onclick = () => openStream(it)
   row.querySelector('.copy').onclick = () => copy(it.magnet, '已複製磁力連結')
   const team = row.querySelector('.team')
   if (team && opts.onTeam) team.onclick = () => opts.onTeam(it.team)
@@ -300,6 +303,7 @@ async function openDownload(it) {
     <div class="dl-body"></div>
     <div class="dl-dir"><span class="muted">存到</span><span class="dir-path"></span><button class="small change-dir">${ic('folder')}變更</button></div>
     <div class="modal-actions">
+      <button class="watch" disabled>${ic('play')}線上看</button>
       <button class="ext" title="交給電腦上的 BT 軟體（qBittorrent 等）">${ic('open')}用外部 BT 程式</button>
       <button class="copy-mg">${ic('magnet')}複製磁力</button>
       <span class="grow"></span>
@@ -355,6 +359,12 @@ async function openDownload(it) {
   tools.querySelector('.videos').onclick = () => setAll((f) => /\.(mkv|mp4|avi|ts|m2ts|webm|mov|flv|wmv|rmvb)$/i.test(f.path))
   body.replaceChildren(summary, info.files.length > 1 ? tools : '', tree)
   update()
+  const watchBtn = box.querySelector('.watch')
+  watchBtn.disabled = !info.files.some((f) => isVideo(f.path))
+  watchBtn.onclick = () => {
+    m.close()
+    chooseEpisode(it, info)
+  }
   startBtn.onclick = async () => {
     const selected = update()
     startBtn.disabled = true
@@ -406,6 +416,7 @@ function markSeen(key, date) {
 
 // ================= 路由 =================
 let navStack = []
+let pageCleanup = null // 離開頁面時要做的事（播放頁：存進度、停止讀檔）
 function go(hash) {
   location.hash = hash
 }
@@ -447,13 +458,18 @@ function render() {
   else if (navStack[navStack.length - 1] !== key) navStack.push(key)
   if (navStack.length > 50) navStack = navStack.slice(-50)
 
-  const tab = TABS.includes(page) ? page : page === 'anime' ? (q.from || 'week') : page === 'topic' ? '' : 'home'
+  const tab = TABS.includes(page) ? page : page === 'anime' ? (q.from || 'week') : page === 'topic' || page === 'play' ? '' : 'home'
   document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab))
   backbar.classList.toggle('show', !TABS.includes(page))
   renderId++
+  if (pageCleanup) {
+    const fn = pageCleanup
+    pageCleanup = null
+    fn(location.hash)
+  }
   view.replaceChildren()
   scroller.scrollTop = 0
-  const pages = { home: pageHome, browse: pageBrowse, week: pageWeek, search: pageSearch, follow: pageFollow, downloads: pageDownloads, settings: pageSettings, topic: pageTopic, anime: pageAnime }
+  const pages = { home: pageHome, browse: pageBrowse, week: pageWeek, search: pageSearch, follow: pageFollow, downloads: pageDownloads, settings: pageSettings, topic: pageTopic, anime: pageAnime, play: pagePlay }
   ;(pages[page] || pageHome)(q)
 }
 window.addEventListener('hashchange', render)
@@ -477,6 +493,13 @@ async function pageHome() {
       if (!d?.items.length) row.replaceChildren(h('<div class="muted pad">今天沒有新番</div>'))
     })
     .catch((e) => row.replaceChildren(errorBox('新番時間表讀不到：' + errMsg(e))))
+
+  // 繼續觀看（邊下邊播看到一半的）
+  const cw = h('<section class="cw-sec" style="display:none"><h2>繼續觀看</h2><div class="cw-row"></div></section>')
+  view.appendChild(cw)
+  window.hana.dl.list().then((jobs) => {
+    if (cw.isConnected && continueWatching(cw.querySelector('.cw-row'), jobs)) cw.style.display = ''
+  })
 
   // 追番有更新
   const fl = follows()
@@ -898,7 +921,8 @@ async function pageTopic(q) {
       <span class="muted">${d.files.length} 個檔案</span>
     </div>
     <div class="actions">
-      <button class="primary dl">${ic('download')}下載</button>
+      <button class="primary watch">${ic('play')}線上看</button>
+      <button class="dl">${ic('download')}下載</button>
       <button class="copy-mg">${ic('magnet')}複製磁力連結</button>
       <button class="ext">${ic('open')}用外部 BT 程式</button>
       ${d.torrentUrl ? `<button class="tor">${ic('file')}下載 .torrent</button>` : ''}
@@ -906,6 +930,8 @@ async function pageTopic(q) {
     </div>
   </div>`)
   head.querySelector('.dl').onclick = () => openDownload(item)
+  head.querySelector('.watch').onclick = () => openStream(item)
+  if (d.files.length && !d.files.some((f) => isVideo(f.name))) head.querySelector('.watch').remove()
   head.querySelector('.copy-mg').onclick = () => copy(d.magnet, '已複製磁力連結')
   head.querySelector('.ext').onclick = () => window.hana.external(d.magnet)
   head.querySelector('.tor')?.addEventListener('click', () => window.hana.external(d.torrentUrl))
@@ -986,12 +1012,14 @@ function pageDownloads(q) {
       <div class="bar"><i></i></div>
       <div class="task-bottom"><span class="task-info muted"></span><span class="grow"></span>
         <button class="icon-btn t-toggle"></button>
-        <button class="icon-btn t-open" title="開啟檔案">${ic('play')}</button>
+        <button class="icon-btn t-play" title="在程式裡播放（沒下載完也可以）">${ic('tv')}</button>
+        <button class="icon-btn t-open" title="用預設程式開啟檔案">${ic('open')}</button>
         <button class="icon-btn t-folder" title="開啟資料夾">${ic('folder')}</button>
         <button class="icon-btn t-topic" title="資源頁面">${ic('link')}</button>
         <button class="icon-btn t-remove" title="刪除任務">${ic('trash')}</button>
       </div>
     </div>`)
+    el.querySelector('.t-play').onclick = () => playTask(j.id)
     el.querySelector('.t-open').onclick = async () => {
       const r = await window.hana.dl.open(j.id)
       if (r === 'not-found') toast('檔案還沒下載下來')
@@ -1009,7 +1037,7 @@ function pageDownloads(q) {
     el.querySelector('.task-name').textContent = j.name || j.title
     el.querySelector('.task-name').title = j.title || j.name
     const st = el.querySelector('.task-state')
-    st.textContent = STATE_LABEL[j.state] || j.state
+    st.textContent = (STATE_LABEL[j.state] || j.state) + (j.stream ? '・邊下邊播' : '')
     st.className = 'task-state st-' + j.state
     el.className = 'task s-' + j.state
     const pct = j.total ? Math.min(100, (j.done / j.total) * 100) : 0
@@ -1089,6 +1117,36 @@ function pageSettings() {
     inp.onchange = () => window.store.setSettings({ [key]: Math.max(0, Number(inp.value) || 0) })
   }
   view.appendChild(card)
+
+  // 播放
+  const pl = h(`<section><h2>線上看</h2><div class="settings">
+    <div class="set-row"><div><b>外部播放器</b><div class="muted pl-path"></div></div><div class="set-ctl"><button class="small pl-pick">${ic('folder')}指定</button><button class="small pl-auto">自動</button></div></div>
+    <div class="set-row"><div><b>邊下邊播看完的影片</b><div class="muted">離開播放頁時怎麼處理沒有按「保留」的影片</div></div>
+      <select class="team-select keep-sel"><option value="ask">每次詢問</option><option value="keep">保留並下載完</option><option value="delete">刪除</option></select></div>
+  </div></section>`)
+  const plPath = pl.querySelector('.pl-path')
+  const showPlayer = async () => {
+    const custom = window.store.settings().player
+    if (custom) return (plPath.textContent = custom)
+    const found = await window.hana.player.detect()
+    plPath.textContent = found.length ? `自動：${found[0].name}（${found[0].path}）` : '自動：沒找到 PotPlayer / mpv / VLC / MPC，可以按「指定」選擇播放器'
+  }
+  showPlayer()
+  pl.querySelector('.pl-pick').onclick = async () => {
+    const p = await window.hana.player.pick()
+    if (p) {
+      await window.store.setSettings({ player: p })
+      showPlayer()
+    }
+  }
+  pl.querySelector('.pl-auto').onclick = async () => {
+    await window.store.setSettings({ player: '' })
+    showPlayer()
+  }
+  const keepSel = pl.querySelector('.keep-sel')
+  keepSel.value = s.streamKeep || 'ask'
+  keepSel.onchange = () => window.store.setSettings({ streamKeep: keepSel.value })
+  view.appendChild(pl)
 
   // 版本與更新
   const upd = h(`<section><h2>版本與更新</h2><div class="settings">

@@ -32,6 +32,19 @@
 - 資料位置：打包版在 exe 旁的 `data/`（hanabt-data.json、tasks.json、torrents/），開發時在專案的 `data/`。環境變數 `HANABT_DATA`、`HANABT_USERDATA` 可改位置，`HANABT_HIDDEN=1` 不顯示視窗（測試用）。
 - 預設下載資料夾：使用者「下載」資料夾底下的 `HanaBT`。
 
+## 邊下邊播（v1.0.3 起）
+
+- `lib/stream.js`：本機 HTTP 伺服器（127.0.0.1 隨機埠，網址帶隨機 token：`/<token>/<jobId>/<index>/<檔名>`），支援 Range。沒下載完的檔案用 WebTorrent `file.createReadStream({start,end})` 讀（FileIterator 會把目前位置的區塊設成 critical，拖動進度就優先下載那裡）；已完成的直接 `fs.createReadStream`。
+- 任務停止（暫停、完成、刪除）時 `stream.closeJob` 把正在讀的連線斷掉；播放頁的 video `error`（不是格式錯誤時）會重新設 src 從原位置接上，所以「邊看邊下載完成」不會中斷（實測過）。
+- `manager.addStream`：沒有同一個種子的任務就建一個 `stream: true` 的任務，只勾要看的影片 + 同名外掛字幕；已有任務就 `ensureSelected` 把檔案加進去（任務已完成的會改回下載中）。離開播放頁時依設定 `streamKeep`（ask / keep / delete）問要保留還是刪掉；換同任務的其他集不問。
+- 播放頁 `src/player.js`（在 app.js 之前載入，用的是 app.js 的全域函式）：原生 `<video controls>`，鍵盤快捷鍵、續播（data 的 `watch`，key = infoHash:index，最多 300 筆）、首頁「繼續觀看」、合集選集、下載進度條、緩衝顯示。
+- 格式：mp4/m4v/mkv/webm/mov 在程式內播；其他（avi、ts、rmvb…）只給外部播放器。HEVC 10bit MKV 在這台電腦可以硬體解碼。有畫面沒影像（videoWidth 0）或播了 12 秒都沒解出聲音（`webkitAudioDecodedByteCount`，多半是 AC3/DTS）會提示改用外部播放器。
+- **MKV 內封字幕**：`matroska-subtitles` 的 SubtitleStream 接在播放伺服器的讀取上（`source.on('data')` 另外餵一份，不擋影片），從檔頭開始的連線拿字幕軌資訊（存 `subtitleTracks` / `timecodeScale`），之後拖動的連線用同樣的資訊、從第一個 cluster 開始解析（不用 `new SubtitleStream(prev)`：它會把前一個 end 掉，多條連線同時讀時會出錯）。字幕用 `stream:sub` 事件推到頁面，`video.addTextTrack` + `VTTCue`。檔案已完整時用 SubtitleParser 從硬碟一次讀完。ASS 特效（\pos、\move、\k、\p）整句略過，其餘去掉標籤只留文字。
+- 外掛字幕（跟影片同名的 .ass/.ssa/.srt/.vtt）：一起勾選下載，頁面轉成 WebVTT（自動判斷 UTF-8/UTF-16/GBK/Big5），繁體優先。
+- `lib/player.js` 外部播放器：設定指定的 exe，否則找 PotPlayer / mpv / VLC / MPC-BE / MPC-HC，把本機播放網址交給它（一樣能邊下邊播）。
+- CSP 要允許 `media-src http://127.0.0.1:* blob:`、`connect-src http://127.0.0.1:*`。
+- 測試：`TEST_COMPLETE=1 electron tools/test-ui.js <dir> "stream:<關鍵字>"` 會挑做種最多的一筆播放、拖到 60%、等下載完、從下載清單重播、刪掉。注意：Git Bash 裡中文參數後面再接參數，Electron 會直接 exit 127，所以 complete 用環境變數傳。
+
 ## 發佈與程式內更新
 
 - Repo：github.com/DLIN131/HanaBT（PUBLIC，2026-12-01 使用者要求推上去）。推到 main → `.github/workflows/release.yml`（windows-latest、Node 22）`APP_VERSION=1.0.<run_number> node pack.js` → `HanaBT-Windows.zip` → Release `v1.0.<run_number>`，說明 = commit 訊息（繁體中文、寫給使用者看）。只改 .md 不發版。
@@ -51,3 +64,4 @@
 - v1.0.0（2026-12-01）：第一版。首頁（今日新番、最新資源）、分類（大類 / 子類 / 字幕組）、新番時間表、作品頁（自動找關鍵字 + 本地篩選）、搜尋（建議、紀錄、分類、排序）、追番、資源詳情（檔案清單、介紹）、內建 BT 下載（選檔、暫停 / 繼續、做種、速度限制、完成通知）、外部 BT 程式 / 複製磁力 / 下載 .torrent。
 - v1.0.1（2026-12-01）：推上 GitHub，CI 自動發佈；程式內自動更新（提示列、設定頁檢查更新與更新紀錄、更新後顯示新功能）。
 - v1.0.2（2026-12-01）：更新說明不再顯示 Co-Authored-By 那行。
+- v1.0.3（2026-12-01）：邊下邊播（線上看）：程式內播放器、拖動優先下載、MKV 內封字幕、外掛字幕、續播 / 繼續觀看、合集選集、外部播放器、看完保留或刪除。

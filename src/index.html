@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src * data: blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+        content="default-src 'self'; img-src * data: blob:; connect-src 'self' http://127.0.0.1:*; media-src http://127.0.0.1:* blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <meta name="referrer" content="no-referrer" />
   <title>HanaBT</title>
   <link rel="stylesheet" href="style.css" />
@@ -34,6 +34,7 @@
   <div id="toast"></div>
   <script src="store.js"></script>
   <script src="site.js"></script>
+  <script src="player.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

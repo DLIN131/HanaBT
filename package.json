@@ -10,6 +10,7 @@
     "pack": "node pack.js"
   },
   "dependencies": {
+    "matroska-subtitles": "^3.3.2",
     "webtorrent": "3.0.21"
   },
   "devDependencies": {

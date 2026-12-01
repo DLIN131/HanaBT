@@ -60,6 +60,76 @@ app.whenReady().then(async () => {
   const only = process.argv[3]
 
   try {
+    // 邊下邊播：stream:<關鍵字>，挑做種最多的一筆播放、拖動，再刪掉
+    if (only && only.startsWith('stream:')) {
+      const kw = only.slice(7)
+      await go('#/search?k=' + encodeURIComponent(kw))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 3')
+      const pick = await js(`(() => {
+        const rows = [...document.querySelectorAll('.res')]
+        const seeds = (r) => Number(r.querySelector('.stat.seed').textContent) || 0
+        const r = rows.filter((x) => !/合集/.test(x.textContent)).sort((a, b) => seeds(b) - seeds(a))[0]
+        r.querySelector('.play-btn').click()
+        return r.querySelector('.res-title').textContent + ' seeds=' + seeds(r)
+      })()`)
+      log('picked', pick)
+      // 合集會先跳選集視窗：選第一集
+      await waitFor(wc, 'location.hash.startsWith("#/play") || !!document.querySelector(".ep-pick .ep-row")', 60000)
+      await js('document.querySelector(".ep-pick .ep-row")?.click()')
+      const ok = await waitFor(wc, 'location.hash.startsWith("#/play")', 30000)
+      log('on play page', ok, await js('location.hash'))
+      const t0 = Date.now()
+      const playing = await waitFor(wc, '(document.querySelector("video")?.currentTime || 0) > 2 || !!document.querySelector(".unsupported.show")', 120000)
+      const v = () => js('(() => { const v = document.querySelector("video"); return JSON.stringify({ t: +v.currentTime.toFixed(1), d: +(v.duration || 0).toFixed(0), w: v.videoWidth, h: v.videoHeight, rs: v.readyState, audio: v.webkitAudioDecodedByteCount, err: v.error && v.error.code, info: document.querySelector(".play-info").textContent, hint: document.querySelector(".play-hint").textContent, unsup: document.querySelector(".unsupported.show")?.textContent || "", tracks: [...v.textTracks].map((t) => t.label + ":" + (t.cues ? t.cues.length : 0) + ":" + t.mode).join(" | "), now: [...v.textTracks].filter((t) => t.mode === "showing").map((t) => [...(t.activeCues || [])].map((c) => c.text).join("/")).join("") }) })()')
+      log('started', playing, ((Date.now() - t0) / 1000).toFixed(1) + 's', await v())
+      await sleep(4000)
+      log('after 4s', await v())
+      await shot(win, 'stream-1-playing')
+      // 拖到 60%
+      await js('(() => { const v = document.querySelector("video"); v.currentTime = v.duration * 0.6 })()')
+      const t1 = Date.now()
+      const seeked = await waitFor(wc, '(() => { const v = document.querySelector("video"); return v.currentTime > v.duration * 0.6 + 1 })()', 120000)
+      log('seek 60%', seeked, ((Date.now() - t1) / 1000).toFixed(1) + 's', await v())
+      await shot(win, 'stream-2-seek')
+      // 等下載完成：任務會停止，播放要自動改從硬碟讀
+      if (process.argv[4] === 'complete' || process.env.TEST_COMPLETE) {
+        await js('document.querySelector(".p-keep")?.click()')
+        const fin = await waitFor(wc, '/已下載完成/.test(document.querySelector(".play-info").textContent)', 240000)
+        const before = await js('document.querySelector("video").currentTime')
+        await sleep(6000)
+        log('download finished', fin, 'still playing', (await js('document.querySelector("video").currentTime')) > before + 3, await v())
+        // 離開再從下載清單重播（從硬碟讀、MKV 一次讀完全部字幕）
+        await go('#/downloads')
+        await sleep(1500)
+        log('modal after keep (should be none)', await js('!!document.querySelector(".modal")'))
+        await js('document.querySelector(".t-play").click()')
+        await waitFor(wc, '(document.querySelector("video")?.currentTime || 0) > 1', 30000)
+        await sleep(5000)
+        log('replay from disk', await v())
+        await shot(win, 'stream-4-disk')
+        await go('#/downloads')
+        await sleep(800)
+        await js('document.querySelector(".t-remove").click()')
+        await waitFor(wc, '!!document.querySelector("#cb-extra")')
+        await js('document.querySelector("#cb-extra").checked = true; document.querySelector(".modal .ok").click()')
+        await waitFor(wc, '!document.querySelector(".task")', 15000)
+        log('tasks left', await js('document.querySelectorAll(".task").length'))
+        const left2 = fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []
+        log('files left', JSON.stringify(left2))
+        throw new Error('done (complete mode)')
+      }
+      // 離開 → 詢問保留 → 刪除
+      await go('#/downloads')
+      const asked = await waitFor(wc, '!!document.querySelector(".modal .del")', 10000)
+      log('asked keep/delete', asked)
+      await shot(win, 'stream-3-ask')
+      await js('document.querySelector(".modal .del")?.click()')
+      await waitFor(wc, '!document.querySelector(".task")', 15000)
+      log('tasks left', await js('document.querySelectorAll(".task").length'))
+      const left = fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []
+      log('files left', JSON.stringify(left))
+    }
+
     if (!only || only === 'pages') {
       await waitFor(wc, 'document.querySelectorAll(".res").length > 10 && document.querySelectorAll(".card img").length > 0')
       log('home rows', await js('document.querySelectorAll(".res").length'), 'cards', await js('document.querySelectorAll(".card").length'))

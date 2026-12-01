@@ -3,6 +3,8 @@ const path = require('path')
 const fs = require('original-fs')
 const manager = require('./lib/manager')
 const updater = require('./updater')
+const stream = require('./lib/stream')
+const player = require('./lib/player')
 
 // 紀錄放在程式自己的資料夾（data/），方便整包備份；開發時放專案資料夾。
 // HANABT_DATA 可以指定別的位置（測試用，避免碰到正式資料）。
@@ -23,6 +25,8 @@ const DEFAULT_SETTINGS = {
   upLimit: 0,
   downLimit: 0,
   notify: true,
+  player: '', // 外部播放器 exe（空白 = 自動找）
+  streamKeep: 'ask', // 邊下邊播看完：ask / keep / delete
 }
 
 function loadStore() {
@@ -172,6 +176,37 @@ function setupIpc() {
     fs.mkdirSync(dir, { recursive: true })
     return shell.openPath(dir)
   })
+
+  // 邊下邊播
+  ipcMain.handle('stream:start', async (_e, src) => {
+    const id = await manager.addStream(src)
+    return { id, url: stream.url(id, src.index, src.info?.files?.[src.index]?.path) }
+  })
+  ipcMain.handle('stream:url', (_e, id, index) => {
+    const j = manager.get(id)
+    return j ? stream.url(id, index, j.files?.[index]?.path) : ''
+  })
+  ipcMain.handle('stream:status', (_e, id, index) => manager.fileStatus(id, index))
+  ipcMain.handle('stream:keep', (_e, id) => manager.keep(id))
+  // MKV 內封字幕：已經抓到的先回傳，之後的用 stream:sub 事件推
+  ipcMain.handle('stream:subs', (_e, id, index) => {
+    const j = manager.get(id)
+    const f = j?.files?.[index]
+    if (f && /\.mkv$/i.test(f.path)) {
+      const s = manager.fileStatus(id, index)
+      if (s && s.length && s.done >= s.length) stream.parseFullFile(id, index, path.join(j.dir, f.path))
+    }
+    return stream.subtitles(id, index)
+  })
+  ipcMain.handle('player:detect', () => player.detect())
+  ipcMain.handle('player:open', (_e, target) => {
+    if (!target.startsWith('http://127.0.0.1:')) throw new Error('只能開本機播放網址')
+    return player.open(target, settings().player)
+  })
+  ipcMain.handle('player:pick', async () => {
+    const r = await dialog.showOpenDialog(mainWin, { title: '選擇播放器', filters: [{ name: '程式', extensions: ['exe'] }], properties: ['openFile'] })
+    return r.canceled ? '' : r.filePaths[0]
+  })
 }
 
 if (!process.env.HANABT_HIDDEN && !app.requestSingleInstanceLock()) {
@@ -195,7 +230,8 @@ if (!process.env.HANABT_HIDDEN && !app.requestSingleInstanceLock()) {
         new Notification({ title: '下載完成', body: ev.finished.name || ev.finished.title }).show()
       }
     })
-    createWindow()
+    stream.onSubtitles((id, index, payload) => send('stream:sub', { id, index, ...payload }))
+    stream.start((id, index) => manager.streamFile(id, index)).then(() => createWindow())
   })
 
   let quitting = false

@@ -19,6 +19,23 @@ contextBridge.exposeInMainWorld('hana', {
     folder: (id) => ipcRenderer.invoke('dl:folder', id),
     onUpdate: (fn) => ipcRenderer.on('dl:update', (_e, list) => fn(list)),
   },
+  stream: {
+    start: (src) => ipcRenderer.invoke('stream:start', src),
+    url: (id, index) => ipcRenderer.invoke('stream:url', id, index),
+    status: (id, index) => ipcRenderer.invoke('stream:status', id, index),
+    keep: (id) => ipcRenderer.invoke('stream:keep', id),
+    subs: (id, index) => ipcRenderer.invoke('stream:subs', id, index),
+    onSub: (fn) => {
+      const listener = (_e, p) => fn(p)
+      ipcRenderer.on('stream:sub', listener)
+      return () => ipcRenderer.removeListener('stream:sub', listener)
+    },
+  },
+  player: {
+    detect: () => ipcRenderer.invoke('player:detect'),
+    open: (target) => ipcRenderer.invoke('player:open', target),
+    pick: () => ipcRenderer.invoke('player:pick'),
+  },
   update: {
     supported: () => ipcRenderer.invoke('update:supported'),
     version: () => ipcRenderer.invoke('update:version'),
