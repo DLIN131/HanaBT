@@ -528,7 +528,7 @@ function animeCard(a, from = 'week') {
   const el = h(`<div class="card" tabindex="0">
     <div class="cover"><img loading="lazy" referrerpolicy="no-referrer" alt="">${a.score ? `<span class="score">${a.score.toFixed(1)}</span>` : ''}${followed ? `<span class="fav-mark">${ic('heart')}</span>` : ''}</div>
     <div class="name" title="${esc(a.jp)}">${esc(a.name)}</div>
-    <div class="sub">${a.watchers ? `${a.watchers.toLocaleString()} 人在看` : esc(a.airDate)}</div>
+    <div class="sub">${a.sub ? esc(a.sub) : a.watchers ? `${a.watchers.toLocaleString()} 人在看` : esc(a.airDate)}</div>
   </div>`)
   const img = el.querySelector('img')
   if (a.cover) img.src = a.cover
@@ -540,21 +540,54 @@ function animeCard(a, from = 'week') {
 }
 
 // ================= 分類 =================
+// 動畫的「作品」分頁：年份、季度、類型（資料來自 bangumi.tv）
+const NOW = new Date()
+const CUR_YEAR = NOW.getFullYear()
+const CUR_SEASON = [1, 4, 7, 10][Math.floor(NOW.getMonth() / 3)]
+const SEASONS = [[0, '全年'], [1, '1月・冬'], [4, '4月・春'], [7, '7月・夏'], [10, '10月・秋']]
+const WORK_TYPES = [['tv', 'TV 動畫', 1], ['movie', '劇場版', 3], ['ova', 'OVA', 2], ['web', 'WEB', 5], ['all', '全部', 0]]
+const WORK_ORDERS = [['hot', '熱門'], ['score', '評分'], ['date', '播出日期']]
+
 async function pageBrowse(q) {
   const sort = Number(q.sort) || 0
   const team = Number(q.team) || 0
   const parent = SORT_INFO[sort]?.parent ?? 0
+  // 動畫預設看「作品」（依年份、季度），也可以切回資源列表
+  const mode = parent === 2 && sort === 2 && !team && q.mode !== 'list' ? 'works' : 'list'
+  const works = {
+    y: Number(q.y) || CUR_YEAR,
+    s: q.s !== undefined ? Number(q.s) : CUR_SEASON,
+    t: WORK_TYPES.some(([k]) => k === q.t) ? q.t : 'tv',
+    o: WORK_ORDERS.some(([k]) => k === q.o) ? q.o : 'hot',
+  }
   const set = (patch) => {
-    const n = { sort, team, ...patch }
+    const n = { sort, team, mode, ...works, ...patch }
     const p = new URLSearchParams()
     if (n.sort) p.set('sort', n.sort)
     if (n.team) p.set('team', n.team)
+    if (n.sort === 2 && !n.team) {
+      if (n.mode === 'list') p.set('mode', 'list')
+      else {
+        if (n.y !== CUR_YEAR) p.set('y', n.y)
+        if (n.s !== CUR_SEASON) p.set('s', n.s)
+        if (n.t !== 'tv') p.set('t', n.t)
+        if (n.o !== 'hot') p.set('o', n.o)
+      }
+    }
     location.replace('#/browse' + (p.toString() ? '?' + p : ''))
   }
   view.appendChild(h('<h1>分類</h1>'))
   const filters = h('<div class="filters"></div>')
   view.appendChild(filters)
-  filters.appendChild(chips('類別', SORTS.map((s) => [s.id, s.name]), parent, (v) => set({ sort: v })))
+  filters.appendChild(chips('類別', SORTS.map((s) => [s.id, s.name]), parent, (v) => set({ sort: v, team: 0, mode: 'works' })))
+  if (parent === 2) {
+    const tabs = h(`<div class="mode-tabs"><button data-m="works">${ic('heart')}作品（年份・季度）</button><button data-m="list">${ic('download')}最新資源</button></div>`)
+    tabs.querySelector(`[data-m="${mode}"]`).classList.add('on')
+    tabs.querySelectorAll('button').forEach((b) => (b.onclick = () => set(b.dataset.m === 'works' ? { mode: 'works', sort: 2, team: 0 } : { mode: 'list' })))
+    filters.appendChild(tabs)
+  }
+  if (mode === 'works') return browseWorks(filters, works, set)
+
   const subs = SORTS.find((s) => s.id === parent)?.subs
   if (subs) filters.appendChild(chips('子類', [[parent, '全部'], ...subs.map((s) => [s.id, s.name])], sort, (v) => set({ sort: v })))
 
@@ -576,6 +609,68 @@ async function pageBrowse(q) {
   sel.onchange = () => sel.value && set({ team: Number(sel.value) })
 
   feed(view, { sort, team }, { onTeam: (t) => set({ team: t.id }) })
+}
+
+async function browseWorks(filters, w, set) {
+  // 年份：最近 8 年直接點，更早的從下拉選
+  const years = Array.from({ length: 8 }, (_, i) => CUR_YEAR - i)
+  const yearRow = chips('年份', years.map((y) => [y, String(y)]), w.y, (v) => set({ y: v }))
+  const older = h('<select class="team-select"><option value="">更早…</option></select>')
+  for (let y = CUR_YEAR - 8; y >= 1970; y--) older.appendChild(h(`<option value="${y}">${y}</option>`))
+  if (w.y < CUR_YEAR - 7) {
+    older.value = String(w.y)
+    older.classList.add('on')
+  }
+  older.onchange = () => older.value && set({ y: Number(older.value) })
+  yearRow.appendChild(older)
+  filters.appendChild(yearRow)
+  filters.appendChild(chips('季度', SEASONS, w.s, (v) => set({ s: v })))
+  filters.appendChild(chips('類型', WORK_TYPES.map(([k, n]) => [k, n]), w.t, (v) => set({ t: v })))
+  filters.appendChild(chips('排序', WORK_ORDERS, w.o, (v) => set({ o: v })))
+
+  const season = SEASONS.find(([m]) => m === w.s)[1]
+  const type = WORK_TYPES.find(([k]) => k === w.t)
+  const head = h(`<p class="muted hint-line">${w.y} 年 ${w.s ? season.replace('・', ' ') + '番' : '全年'} · ${type[1]}（資料來自 bangumi.tv，點作品會搜尋它的資源）</p>`)
+  view.appendChild(head)
+  const grid = h('<div class="grid"></div>')
+  const foot = h('<div class="feed-foot"></div>')
+  view.append(grid, foot)
+  foot.appendChild(loading('讀取作品清單…'))
+  const id = renderId
+  let list
+  try {
+    list = await window.site.fetchSubjects({ year: w.y, month: w.s, cat: type[2] })
+  } catch (e) {
+    if (id === renderId) foot.replaceChildren(errorBox(errMsg(e), render))
+    return
+  }
+  if (id !== renderId) return
+  const sorted = [...list].sort((a, b) =>
+    w.o === 'score' ? b.score - a.score || b.hot - a.hot : w.o === 'date' ? String(b.date).localeCompare(String(a.date)) : b.hot - a.hot,
+  )
+  // 評分排序：太少人評的放後面，免得被兩三個人的高分洗到前面
+  if (w.o === 'score') sorted.sort((a, b) => (b.votes >= 20) - (a.votes >= 20))
+  head.textContent = head.textContent.replace('（', `，共 ${sorted.length} 部（`)
+  foot.replaceChildren()
+  if (!sorted.length) {
+    foot.appendChild(h('<div class="center muted">這一季沒有資料</div>'))
+    return
+  }
+  // 一次畫 60 張，捲到底再畫
+  let shown = 0
+  const more = () => {
+    const next = sorted.slice(shown, shown + 60)
+    grid.append(...next.map((a) => animeCard(a, 'browse')))
+    shown += next.length
+    if (shown >= sorted.length) {
+      io.disconnect()
+      foot.replaceChildren()
+    }
+  }
+  const io = new IntersectionObserver((es) => es[0].isIntersecting && more(), { root: scroller, rootMargin: '800px' })
+  foot.appendChild(h('<div class="end muted">　</div>'))
+  more()
+  io.observe(foot)
 }
 
 // ================= 新番時間表 =================
@@ -616,7 +711,8 @@ function cleanName(s) {
 }
 /** 從作品名猜搜尋關鍵字：先試完整名稱，沒結果就縮短，再試日文名 */
 function keywordCandidates(name, jp) {
-  const c = cleanName(name)
+  // 「剧场版 XXX」：「剧场版」這幾個字太常見，單獨拿來搜會搜到別部
+  const c = cleanName(name).replace(/^(剧场版|劇場版|电影|電影|映画|总集篇|總集篇)\s*/g, '').trim() || cleanName(name)
   const out = [c]
   const main = c.replace(/\s*(第\s*[0-9一二三四五六七八九十]+\s*(季|期|部分|部|クール|章)|Season\s*\d+|S\d+|\d+(st|nd|rd|th)\s*Season|Part\s*\d+|2nd|3rd)\b.*$/i, '').trim()
   if (main && main !== c) out.push(main)

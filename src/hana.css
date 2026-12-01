@@ -270,3 +270,10 @@ button.small .ic { width: 15px; height: 15px; }
 .cw-card:hover { background: var(--surface-2); border-color: var(--line-strong); }
 .cw-name { font-size: 13px; font-weight: 600; width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; line-height: 1.4; }
 .cw-sub { font-size: 12px; }
+
+/* 分類 → 動畫：作品 / 最新資源 切換 */
+.mode-tabs { display: inline-flex; gap: 4px; padding: 4px; margin: 4px 0 14px 52px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
+.mode-tabs button { background: transparent; padding: 7px 18px; color: var(--gray); }
+.mode-tabs button:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.mode-tabs button.on { background: var(--accent-grad); color: #fff; font-weight: 600; }
+.mode-tabs .ic { width: 15px; height: 15px; }

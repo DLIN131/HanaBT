@@ -58,8 +58,12 @@ function checkUrl(url) {
 
 async function get(url, as = 'text') {
   const href = checkUrl(url)
+  // bangumi.tv 的 API 要求 User-Agent 寫明是哪個程式
+  const headers = href.startsWith('https://api.bgm.tv/')
+    ? { 'User-Agent': `HanaBT/${app.getVersion()} (https://github.com/DLIN131/HanaBT)`, Accept: 'application/json' }
+    : { 'User-Agent': UA, Referer: SITE + '/', 'Accept-Language': 'zh-TW,zh;q=0.9' }
   const res = await net.fetch(href, {
-    headers: { 'User-Agent': UA, Referer: SITE + '/', 'Accept-Language': 'zh-TW,zh;q=0.9' },
+    headers,
     cache: 'no-store',
   })
   if (!res.ok) {

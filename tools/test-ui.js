@@ -130,6 +130,35 @@ app.whenReady().then(async () => {
       log('files left', JSON.stringify(left))
     }
 
+    // 分類 → 動畫：作品（年份、季度、類型）
+    if (only === 'works') {
+      const count = () => js('document.querySelectorAll(".grid .card").length')
+      const head = () => js('document.querySelector(".hint-line")?.textContent')
+      await go('#/browse?sort=2')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 5', 30000)
+      log('this season', await count(), await head(), await js('[...document.querySelectorAll(".grid .card .name")].slice(0,5).map(x=>x.textContent).join(" / ")'))
+      await shot(win, 'works-1-season')
+      await go('#/browse?sort=2&y=2025&s=0&t=movie')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 5', 60000)
+      log('2025 movies', await count(), await head(), await js('[...document.querySelectorAll(".grid .card .name")].slice(0,5).map(x=>x.textContent).join(" / ")'))
+      await shot(win, 'works-2-movies')
+      await go('#/browse?sort=2&y=2024&s=4&o=score')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 5', 30000)
+      log('2024 spring by score', await count(), await js('[...document.querySelectorAll(".grid .card")].slice(0,4).map(c=>c.querySelector(".name").textContent+" "+(c.querySelector(".score")?.textContent||"")).join(" / ")'))
+      await go('#/browse?sort=2&y=2025&s=0&t=movie')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 5', 30000)
+      await js('document.querySelector(".grid .card").click()')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 0 || !!document.querySelector(".feed-foot .center.muted")', 60000)
+      log('movie page kw', await js('document.querySelector(".kw-input").value'), 'rows', await js('document.querySelectorAll(".res").length'), 'tab', await js('document.querySelector("[data-tab].active")?.dataset.tab'))
+      await shot(win, 'works-3-movie-page')
+      await go('#/browse?sort=2&mode=list')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10', 30000)
+      log('list mode rows', await js('document.querySelectorAll(".res").length'))
+      await go('#/browse?sort=3')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10', 30000)
+      log('manga rows', await js('document.querySelectorAll(".res").length'), 'mode tabs shown', await js('!!document.querySelector(".mode-tabs")'))
+    }
+
     if (!only || only === 'pages') {
       await waitFor(wc, 'document.querySelectorAll(".res").length > 10 && document.querySelectorAll(".card img").length > 0')
       log('home rows', await js('document.querySelectorAll(".res").length'), 'cards', await js('document.querySelectorAll(".card").length'))

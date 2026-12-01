@@ -232,5 +232,50 @@ async function fetchCalendar() {
   return days
 }
 
-window.site = { SITE, SORTS, SORT_INFO, POPULAR_TEAMS, listUrl, fetchList, fetchDetail, fetchTeams, fetchCalendar, parseList, parseDetail, torrentUrlFor }
+/**
+ * 某年（某季）的動畫作品：bangumi.tv /v0/subjects（type 2 = 動畫；cat 1 TV、2 OVA、3 劇場版、5 WEB、0 = 全部）。
+ * 一次最多 50 筆，全部抓完在頁面排序（API 只能照排名或日期排，沒有熱門度）。結果快取 1 小時。
+ */
+const subjectCache = new Map()
+async function fetchSubjects({ year, month, cat }) {
+  const key = `${year}-${month}-${cat}`
+  const hit = subjectCache.get(key)
+  if (hit && Date.now() - hit.at < 3600e3) return hit.list
+  const base = new URLSearchParams({ type: 2, year, limit: 50 })
+  if (month) base.set('month', month)
+  if (cat) base.set('cat', cat)
+  const page = async (offset) => JSON.parse(await window.hana.get(`https://api.bgm.tv/v0/subjects?${base}&offset=${offset}`))
+  const first = await page(0)
+  let rows = first.data || []
+  const total = Math.min(first.total || 0, 600)
+  const offsets = []
+  for (let o = 50; o < total; o += 50) offsets.push(o)
+  // 同時最多 3 個請求，別對 API 太兇
+  for (let i = 0; i < offsets.length; i += 3) {
+    const more = await Promise.all(offsets.slice(i, i + 3).map(page))
+    for (const m of more) rows = rows.concat(m.data || [])
+  }
+  const seen = new Set()
+  const PLATFORM = { TV: 'TV', 剧场版: '劇場版', OVA: 'OVA', WEB: 'WEB', 其他: '其他' }
+  const list = rows
+    .filter((x) => !x.nsfw && !seen.has(x.id) && seen.add(x.id))
+    .map((x) => {
+      const c = x.collection || {}
+      return {
+        id: x.id,
+        name: x.name_cn || x.name,
+        jp: x.name,
+        cover: (x.images?.common || x.images?.large || '').replace(/^http:/, 'https:'),
+        score: x.rating?.score || 0,
+        votes: x.rating?.total || 0,
+        hot: (c.collect || 0) + (c.doing || 0) + (c.wish || 0) + (c.on_hold || 0),
+        date: x.date || '',
+        sub: [x.date || '', cat ? '' : PLATFORM[x.platform] || x.platform || ''].filter(Boolean).join(' · '),
+      }
+    })
+  subjectCache.set(key, { at: Date.now(), list })
+  return list
+}
+
+window.site = { SITE, SORTS, SORT_INFO, POPULAR_TEAMS, listUrl, fetchList, fetchDetail, fetchTeams, fetchCalendar, fetchSubjects, parseList, parseDetail, torrentUrlFor }
 })()

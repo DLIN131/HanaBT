@@ -32,6 +32,14 @@
 - 資料位置：打包版在 exe 旁的 `data/`（hanabt-data.json、tasks.json、torrents/），開發時在專案的 `data/`。環境變數 `HANABT_DATA`、`HANABT_USERDATA` 可改位置，`HANABT_HIDDEN=1` 不顯示視窗（測試用）。
 - 預設下載資料夾：使用者「下載」資料夾底下的 `HanaBT`。
 
+## 分類 → 動畫的「作品」分頁（v1.0.5 起）
+
+- 選「動畫」（sort=2、沒選字幕組）預設顯示作品封面牆，可切回「最新資源」（）；子類「季度全集」和字幕組篩選只在資源列表。
+- 資料：bangumi.tv （cat：1 TV、2 OVA、3 劇場版、5 WEB、不帶 = 全部；month 給季度開始月 1/4/7/10，「全年」不帶）。一次 50 筆，全部抓完（上限 600、同時 3 個請求）在頁面排序：熱門 = collect+doing+wish+on_hold，評分（評分人數 < 20 的排後面），播出日期。快取 1 小時。不要用 ：沒排名的新番會被漏掉（10 月 TV 用 rank 只有 58 部，實際 82 部）。
+- 呼叫 api.bgm.tv 時 User-Agent 用 （bangumi 要求寫明程式）。
+- 劇場版名稱「剧场版 XXX」搜資源前先去掉「剧场版 / 劇場版 / 电影 / 映画 / 总集篇」，不然第一段關鍵字就是「剧场版」會搜到別部。
+- 網址參數：（預設今年、本季、tv、熱門時省略）。
+
 ## 邊下邊播（v1.0.3 起）
 
 - `lib/stream.js`：本機 HTTP 伺服器（127.0.0.1 隨機埠，網址帶隨機 token：`/<token>/<jobId>/<index>/<檔名>`），支援 Range。沒下載完的檔案用 WebTorrent `file.createReadStream({start,end})` 讀（FileIterator 會把目前位置的區塊設成 critical，拖動進度就優先下載那裡）；已完成的直接 `fs.createReadStream`。
@@ -66,3 +74,4 @@
 - v1.0.2（2026-12-01）：更新說明不再顯示 Co-Authored-By 那行。
 - v1.0.3（2026-12-01）：邊下邊播（線上看）：程式內播放器、拖動優先下載、MKV 內封字幕、外掛字幕、續播 / 繼續觀看、合集選集、外部播放器、看完保留或刪除。
 - v1.0.4（2026-12-01）：修正版本號：v1.0.1～v1.0.3 打包時沒改程式內 package.json，app.getVersion() 都是 1.0.0，會一直提示更新。pack.js 用 afterCopy 寫入版本，updater 以 exe 旁的 version.txt 為準。
+- v1.0.5（2026-12-01）：分類 → 動畫新增「作品」分頁：依年份、季度（1/4/7/10 月）、類型（TV / 劇場版 / OVA / WEB）瀏覽，可依熱門、評分、播出日期排序。
