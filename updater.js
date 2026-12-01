@@ -94,8 +94,13 @@ const ASSET = 'HanaBT-Windows.zip'
 const API = process.env.HANABT_UPDATE_API || `https://api.github.com/repos/${REPO}/releases`
 
 /** 目前版本的建置編號（打包時 appVersion = 1.0.N；開發時是 package.json 的版本） */
+// 用腳本方式啟動（electron 某檔案.js）時 app.getVersion() 會是 Electron 的版本，改讀 package.json
+function appVersion() {
+  return app.isPackaged ? app.getVersion() : require('./package.json').version
+}
+
 function currentCode() {
-  return Number(String(app.getVersion()).split('.').pop()) || 0
+  return Number(String(appVersion()).split('.').pop()) || 0
 }
 
 function cleanNotes(body) {
@@ -143,7 +148,7 @@ function setup() {
   setTimeout(cleanOld, 3000)
 
   ipcMain.handle('update:supported', () => app.isPackaged && process.platform === 'win32')
-  ipcMain.handle('update:version', () => ({ version: app.getVersion(), code: currentCode(), packaged: app.isPackaged }))
+  ipcMain.handle('update:version', () => ({ version: appVersion(), code: currentCode(), packaged: app.isPackaged }))
   ipcMain.handle('update:check', () => check())
   ipcMain.handle('update:changelog', () => changelog())
 

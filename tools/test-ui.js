@@ -32,9 +32,14 @@ async function waitFor(wc, expr, ms = 20000) {
 }
 
 async function shot(win, name) {
+  // 隱藏視窗只重繪變動的區域，截圖常是上一頁的殘影：改一下大小逼它整頁重畫，丟掉第一張
+  await sleep(1200)
+  win.setContentSize(1361, 860)
+  await sleep(400)
+  win.setContentSize(1360, 860)
   win.webContents.invalidate()
-  await sleep(1500)
-  win.webContents.invalidate()
+  await sleep(800)
+  await win.webContents.capturePage(undefined, { stayHidden: true })
   await sleep(300)
   const img = await win.webContents.capturePage(undefined, { stayHidden: true })
   fs.writeFileSync(path.join(out, name + '.png'), img.toPNG())
@@ -93,6 +98,12 @@ app.whenReady().then(async () => {
       await shot(win, '06b-topic-nfo')
 
       await go('#/settings')
+      await shot(win, '08-settings')
+    }
+
+    if (only === 'settings') {
+      await go('#/settings')
+      await waitFor(wc, '!!document.querySelector(".changelog .note-card")', 15000)
       await shot(win, '08-settings')
     }
 
