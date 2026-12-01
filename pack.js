@@ -8,6 +8,21 @@ const out = process.argv[2] || 'dist'
 const version = process.env.APP_VERSION || require('./package.json').version
 const appDir = path.join(out, 'HanaBT-win32-x64')
 const keep = path.join(out, '.HanaBT-data-keep')
+
+// 使用者可能正開著這份（dist 裡的 HanaBT.exe）：覆蓋會失敗，還可能刪掉一半，直接停止
+if (process.platform === 'win32' && fs.existsSync(path.join(appDir, 'HanaBT.exe'))) {
+  const exe = path.resolve(appDir, 'HanaBT.exe').replace(/'/g, "''")
+  let running = ''
+  try {
+    running = require('child_process')
+      .execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process HanaBT -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Measure-Object).Count`], { encoding: 'utf8', windowsHide: true })
+      .trim()
+  } catch {}
+  if (Number(running) > 0) {
+    console.error(`${appDir} 裡的 HanaBT 正在執行，先關掉再打包（或指定別的輸出資料夾）`)
+    process.exit(1)
+  }
+}
 if (fs.existsSync(path.join(appDir, 'data'))) {
   fs.rmSync(keep, { recursive: true, force: true })
   fs.renameSync(path.join(appDir, 'data'), keep)
