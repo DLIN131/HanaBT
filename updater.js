@@ -99,7 +99,10 @@ function currentCode() {
 }
 
 function cleanNotes(body) {
-  return String(body || '').split(/\r?\n---\r?\n/)[0].trim()
+  return String(body || '')
+    .split(/\r?\n---\r?\n/)[0]
+    .replace(/^Co-Authored-By:.*$/gim, '')
+    .trim()
 }
 
 function toRelease(r) {

@@ -32,6 +32,15 @@
 - 資料位置：打包版在 exe 旁的 `data/`（hanabt-data.json、tasks.json、torrents/），開發時在專案的 `data/`。環境變數 `HANABT_DATA`、`HANABT_USERDATA` 可改位置，`HANABT_HIDDEN=1` 不顯示視窗（測試用）。
 - 預設下載資料夾：使用者「下載」資料夾底下的 `HanaBT`。
 
+## 發佈與程式內更新
+
+- Repo：github.com/DLIN131/HanaBT（PUBLIC，2026-12-01 使用者要求推上去）。推到 main → `.github/workflows/release.yml`（windows-latest、Node 22）`APP_VERSION=1.0.<run_number> node pack.js` → `HanaBT-Windows.zip` → Release `v1.0.<run_number>`，說明 = commit 訊息（繁體中文、寫給使用者看）。只改 .md 不發版。
+- 固定下載網址：https://github.com/DLIN131/HanaBT/releases/latest/download/HanaBT-Windows.zip
+- `updater.js`（從 AniPlay 複製）：主程序用 GitHub API `releases/latest` 比版本（`app.getVersion()` 最後一段 = 建置編號；本機打包沒給 APP_VERSION 是 1.0.0 = 0）。啟動 4 秒後檢查、之後每 6 小時；設定頁有「檢查更新」和更新紀錄；更新後第一次開啟顯示這幾版的說明（`lastVersion`）。
+- 安裝：net.fetch 下載 zip → PowerShell Expand-Archive → detached `cmd /c start /min powershell -File update.ps1`（等 PID 結束 → robocopy /E 覆蓋 → 重開 exe）。robocopy 不用 /MIR，exe 旁的 `data/` 不會被刪。`app.quit()` 會先跑 `manager.shutdown()` 存好下載進度。
+- 坑：用 `electron 某腳本.js` 跑時 `app.getVersion()` 是 Electron 的版本（39.8.10 → 10），檢查更新會說沒有新版；要測更新用打包版。
+- 測過（2026-12-01）：打包 v1.0.0 → 檢查到 v1.0.1 → 下載 19 秒 → 安裝 → 重開後 version.txt = 1.0.1、data/ 保留。
+
 ## 測試
 
 - `node_modules/.bin/electron tools/test-ui.js <輸出資料夾> [pages|download]`：隱藏視窗、靜音，逐頁截圖到輸出資料夾，用獨立的 data / userData / 下載資料夾。download 會真的加一個任務、跑幾秒、暫停、連檔案刪掉。
@@ -40,3 +49,5 @@
 ## 變更紀錄
 
 - v1.0.0（2026-12-01）：第一版。首頁（今日新番、最新資源）、分類（大類 / 子類 / 字幕組）、新番時間表、作品頁（自動找關鍵字 + 本地篩選）、搜尋（建議、紀錄、分類、排序）、追番、資源詳情（檔案清單、介紹）、內建 BT 下載（選檔、暫停 / 繼續、做種、速度限制、完成通知）、外部 BT 程式 / 複製磁力 / 下載 .torrent。
+- v1.0.1（2026-12-01）：推上 GitHub，CI 自動發佈；程式內自動更新（提示列、設定頁檢查更新與更新紀錄、更新後顯示新功能）。
+- v1.0.2（2026-12-01）：更新說明不再顯示 Co-Authored-By 那行。
