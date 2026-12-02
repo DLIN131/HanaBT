@@ -840,29 +840,169 @@ function showResults(body, keyword, followKey) {
     if (state.pack === 'single' && tags.pack) return false
     return true
   }
-  drawBar()
-  f = feed(body, { keyword }, {
-    filter,
-    empty: '找不到資源，試試改短一點的關鍵字',
-    isNew: followKey && seen ? (it) => it.date > seen : null,
-    onTeam: (t) => {
-      state.team = 't' + t.id
-      drawBar()
-      f.refilter()
-    },
-    onPage: (items) => {
-      for (const it of items) {
-        const k = it.team ? 't' + it.team.id : 'u' + (it.user?.id || 0)
-        const name = it.team?.name || it.user?.name || '未知'
-        const e = teams.get(k) || { name, n: 0 }
-        e.n++
-        teams.set(k, e)
-        if (it.date > newest) newest = it.date
+  // 顯示方式：依集數分組（預設）或依時間；集數排序新→舊或舊→新（記住上次的選擇）
+  const viewOpt = window.store.get('animeView', { mode: 'group', order: 'desc' })
+  const drawViewBar = () => {
+    viewBar.replaceChildren(
+      chips('顯示', [['group', '依集數分組'], ['time', '依時間']], viewOpt.mode, (v) => setView({ mode: v })),
+    )
+    if (viewOpt.mode === 'group') viewBar.firstElementChild.append(...chips('', [['desc', '最新集在前'], ['asc', '第 1 集在前']], viewOpt.order, (v) => setView({ order: v })).querySelectorAll('button'))
+  }
+  const setView = (patch) => {
+    Object.assign(viewOpt, patch)
+    window.store.set('animeView', viewOpt)
+    drawViewBar()
+    draw()
+  }
+  const viewBar = h('<div class="filters view-bar"></div>')
+  body.appendChild(viewBar)
+  const jump = h('<div class="ep-jump"></div>')
+  const listBox = h('<div class="ep-groups"></div>')
+  const foot = h('<div class="feed-foot"></div>')
+  body.append(jump, listBox, foot)
+
+  // 資源一次讀 3 頁（240 筆，通常涵蓋一整季），不夠再按「載入更多」
+  const all = []
+  let page = 0
+  let hasNext = true
+  let loading_ = false
+  const isNew = followKey && seen ? (it) => it.date > seen : () => false
+  const onTeam = (t) => {
+    state.team = 't' + t.id
+    drawBar()
+    draw()
+  }
+  f = { refilter: () => draw() }
+  const row = (it) => resRow(it, { onTeam, isNew: isNew(it) })
+
+  async function loadMore(pages = 3) {
+    if (loading_ || !hasNext) return
+    loading_ = true
+    foot.replaceChildren(loading(all.length ? '載入更舊的資源…' : '找資源中…'))
+    try {
+      for (let i = 0; i < pages && hasNext; i++) {
+        const r = await window.site.fetchList({ keyword, page: page + 1 })
+        if (!body.isConnected) return
+        page++
+        hasNext = r.hasNext && r.items.length > 0
+        for (const it of r.items) {
+          all.push(it)
+          it.epKey = episodeKey(it.title)
+          const k = it.team ? 't' + it.team.id : 'u' + (it.user?.id || 0)
+          const e = teams.get(k) || { name: it.team?.name || it.user?.name || '未知', n: 0 }
+          e.n++
+          teams.set(k, e)
+          if (it.date > newest) newest = it.date
+        }
       }
-      drawBar()
       if (followKey) markSeen(followKey, newest)
-    },
-  })
+      drawBar()
+      draw()
+    } catch (e) {
+      foot.replaceChildren(errorBox(errMsg(e), () => loadMore(pages)))
+      loading_ = false
+      return
+    }
+    loading_ = false
+    drawFoot()
+  }
+
+  function drawFoot() {
+    foot.replaceChildren()
+    if (!all.length) return foot.appendChild(h('<div class="center muted">找不到資源，試試改短一點的關鍵字</div>'))
+    if (hasNext) {
+      const b = h(`<button class="more-btn">載入更多（更舊的資源）</button>`)
+      b.onclick = () => loadMore(3)
+      foot.appendChild(b)
+    } else foot.appendChild(h(`<div class="end muted">共 ${all.length} 筆資源，已經全部載入</div>`))
+  }
+
+  function draw() {
+    const items = all.filter(filter)
+    listBox.replaceChildren()
+    jump.replaceChildren()
+    if (!items.length) {
+      if (all.length) listBox.appendChild(h('<div class="center muted">沒有符合篩選條件的資源</div>'))
+      return
+    }
+    // 依時間；或者整個作品都看不出集數（劇場版之類），分組沒意義，直接列出來
+    if (viewOpt.mode === 'time' || !items.some((it) => typeof it.epKey === 'number')) {
+      listBox.appendChild(h('<div class="res-list"></div>'))
+      listBox.firstChild.append(...items.map(row))
+      return
+    }
+    // 依集數分組：合集一組、每一集一組、抓不到集數的「其他」
+    const groups = new Map()
+    for (const it of items) {
+      const k = it.epKey ?? 'other'
+      if (!groups.has(k)) groups.set(k, [])
+      groups.get(k).push(it)
+    }
+    const eps = [...groups.keys()].filter((k) => typeof k === 'number').sort((a, b) => (viewOpt.order === 'asc' ? a - b : b - a))
+    const keys = [...(groups.has('batch') ? ['batch'] : []), ...eps, ...(groups.has('other') ? ['other'] : [])]
+    // 跳到第幾集
+    if (eps.length > 1) {
+      jump.appendChild(h('<span class="label">跳到</span>'))
+      for (const k of [...eps].sort((a, b) => a - b)) {
+        const hasNew = groups.get(k).some(isNew)
+        const b = h(`<button class="${hasNew ? 'has-new' : ''}">${k}</button>`)
+        b.onclick = () => openGroup(k, true)
+        jump.appendChild(b)
+      }
+      if (groups.has('batch')) {
+        const b = h('<button>合集</button>')
+        b.onclick = () => openGroup('batch', true)
+        jump.appendChild(b)
+      }
+    }
+    const els = new Map()
+    keys.forEach((k, i) => {
+      const list = groups.get(k).sort((a, b) => b.seeds - a.seeds || b.complete - a.complete || b.date.localeCompare(a.date))
+      const best = list[0]
+      const latest = list.reduce((m, it) => (it.date > m ? it.date : m), '')
+      const title = k === 'batch' ? '合集 / 全集' : k === 'other' ? '其他（看不出集數）' : `第 ${String(k).padStart(2, '0')} 集`
+      const fresh = list.some(isNew)
+      const sec = h(`<section class="ep-group">
+        <button class="ep-head">${ic('down', 'chev')}<b>${title}</b>${fresh ? '<b class="new-dot">新</b>' : ''}
+          <span class="muted">${list.length} 個版本 · 最多 ${best.seeds} 人做種 · ${esc(latest.slice(0, 10))}</span></button>
+        <div class="ep-body"></div>
+      </section>`)
+      const bodyEl = sec.querySelector('.ep-body')
+      const fill = (all_) => {
+        const show = all_ ? list : list.slice(0, 4)
+        bodyEl.replaceChildren(h('<div class="res-list"></div>'))
+        bodyEl.firstChild.append(...show.map(row))
+        if (list.length > show.length) {
+          const more = h(`<button class="small ep-more">顯示其他 ${list.length - show.length} 個版本</button>`)
+          more.onclick = () => fill(true)
+          bodyEl.appendChild(more)
+        }
+      }
+      sec.querySelector('.ep-head').onclick = () => {
+        const open = sec.classList.toggle('open')
+        if (open && !bodyEl.childElementCount) fill(false)
+      }
+      // 預設打開最前面的兩組（最新的集數 / 合集）
+      if (i < 2 || fresh) {
+        sec.classList.add('open')
+        fill(false)
+      }
+      els.set(k, sec)
+      listBox.appendChild(sec)
+    })
+    function openGroupInner(k, scroll) {
+      const sec = els.get(k)
+      if (!sec) return
+      if (!sec.classList.contains('open')) sec.querySelector('.ep-head').click()
+      if (scroll) sec.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+    openGroup = openGroupInner
+  }
+  let openGroup = () => {}
+
+  drawBar()
+  drawViewBar()
+  loadMore(3)
 }
 
 // ================= 搜尋 =================

@@ -302,3 +302,24 @@ section > .safety { max-width: 1100px; }
 .alt-list .res { padding: 9px 12px; }
 .alt-dialog .alt-ep { flex: 0 0 90px; max-width: 90px; }
 .alt-dialog .alt-kw { flex: 1 1 260px; }
+
+/* 作品頁：依集數分組 */
+.view-bar { margin: -4px 0 10px; }
+.ep-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 14px; }
+.ep-jump:empty { display: none; }
+.ep-jump .label { color: var(--gray); font-size: 13px; width: 44px; }
+.ep-jump button { min-width: 38px; padding: 4px 10px; font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-s); }
+.ep-jump button:hover { background: var(--card); border-color: var(--line-strong); }
+.ep-jump button.has-new { border-color: rgba(255, 107, 154, 0.6); color: var(--accent); }
+.ep-groups { display: flex; flex-direction: column; gap: 8px; }
+.ep-group { border: 1px solid var(--line); border-radius: var(--r-l); background: rgba(255, 255, 255, 0.015); scroll-margin-top: 60px; }
+.ep-group.open { border-color: var(--line-strong); }
+.ep-head { width: 100%; justify-content: flex-start; gap: 10px; border-radius: var(--r-l); background: transparent; padding: 12px 16px; font-size: 15px; }
+.ep-head:hover { background: rgba(255, 255, 255, 0.04); }
+.ep-head .muted { margin-left: auto; font-size: 12px; font-weight: 400; }
+.ep-head .chev { width: 16px; height: 16px; transition: transform var(--fast) var(--ease); }
+.ep-group:not(.open) .chev { transform: rotate(-90deg); }
+.ep-group:not(.open) .ep-body { display: none; }
+.ep-body { padding: 0 10px 10px; }
+.ep-body .ep-more { margin: 8px 4px 0; }
+.view-bar .chips button:nth-of-type(3) { margin-left: 18px; }

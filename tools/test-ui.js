@@ -136,6 +136,58 @@ app.whenReady().then(async () => {
       log('files left', JSON.stringify(left))
     }
 
+    // 作品頁依集數分組
+    if (only === 'episodes') {
+      const samples = [
+        '[ANi] Magical Explorer / 魔法★探險家 - 09 [1080P][Baha][WEB-DL][AAC AVC][CHT][MP4]',
+        '[LoliHouse] 罗梅莉亚战记 / Romelia Senki - 09v2 [WebRip 1080p HEVC-10bit AAC][简繁内封字幕]',
+        '【喵萌奶茶屋】★10月新番★[葬送的芙莉蓮 / Sousou no Frieren][29][1080p][繁日雙語]',
+        '【喵萌奶茶屋】★01月新番★[葬送的芙莉蓮 / Sousou no Frieren][29-38][BDRip][1080p][繁日雙語]',
+        '[GM-Team][国漫][一念永恒 第4季][2026][17-22][AVC][GB][1080P]',
+        '[Nekomoe kissaten] 某作品 第12話 [1080p]',
+        '[VCB-Studio] 某作品 / Some Anime 10-bit 1080p HEVC BDRip [Fin]',
+        '[ANi] 劇場版 某電影 [1080P][Baha][WEB-DL]',
+      ]
+      log('episodeKey', JSON.stringify(await js(`${JSON.stringify(samples)}.map((t) => episodeKey(t))`)))
+      for (const [label, hash] of [
+        ['airing (week)', '#/week'],
+        ['finished (2025 fall)', '#/browse?sort=2&y=2025&s=10'],
+        ['movie (2025)', '#/browse?sort=2&y=2025&s=0&t=movie'],
+      ]) {
+        await go(hash)
+        await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 3', 60000)
+        await js('document.querySelector(".grid .card").click()')
+        await waitFor(wc, '!!document.querySelector(".ep-group") || !!document.querySelector(".feed-foot .center.muted")', 90000)
+        await waitFor(wc, '!document.querySelector(".feed-foot .spinner")', 60000)
+        log(label, await js('document.querySelector(".detail-head h1").textContent'), 'kw=', await js('document.querySelector(".kw-input").value'))
+        log('  groups', await js('[...document.querySelectorAll(".ep-head")].map((h) => h.querySelector("b").textContent + "(" + h.querySelector(".muted").textContent.split(" · ")[0] + ")").join(", ")'))
+        log('  jump', await js('[...document.querySelectorAll(".ep-jump button")].map((b) => b.textContent).join(" ")'), '| open', await js('document.querySelectorAll(".ep-group.open").length'), '| foot', await js('document.querySelector(".feed-foot").textContent.trim()'))
+        await shot(win, 'ep-' + label.split(' ')[0])
+      }
+      // 跳到某一集、換排序、換成依時間、字幕組篩選
+      const firstJump = await js('document.querySelector(".ep-jump button")?.textContent')
+      if (firstJump) {
+        await js('document.querySelector(".ep-jump button").click()')
+        await sleep(800)
+        log('after jump to', firstJump, 'open groups', await js('document.querySelectorAll(".ep-group.open").length'))
+      }
+      await js('[...document.querySelectorAll(".view-bar button")].find((b) => b.textContent === "第 1 集在前").click()')
+      await sleep(400)
+      log('asc order', await js('[...document.querySelectorAll(".ep-head b:first-of-type")].slice(0, 4).map((b) => b.textContent).join(", ")'))
+      await js('[...document.querySelectorAll(".view-bar button")].find((b) => b.textContent === "依時間").click()')
+      await sleep(400)
+      log('time view rows', await js('document.querySelectorAll(".ep-groups .res").length'), 'groups', await js('document.querySelectorAll(".ep-group").length'))
+      await js('[...document.querySelectorAll(".view-bar button")].find((b) => b.textContent === "依集數分組").click()')
+      await sleep(400)
+      const team = await js('[...document.querySelectorAll(".local-filters .chips")].find((c) => c.querySelector(".label").textContent === "字幕組")?.querySelectorAll("button")[1]?.textContent')
+      if (team) {
+        await js('[...document.querySelectorAll(".local-filters .chips")].find((c) => c.querySelector(".label").textContent === "字幕組").querySelectorAll("button")[1].click()')
+        await sleep(400)
+        log('filter team', team, 'groups', await js('document.querySelectorAll(".ep-group").length'), 'teams in rows', await js('[...new Set([...document.querySelectorAll(".ep-groups .res-meta .team, .ep-groups .res-meta .user")].map((e) => e.textContent))].join(",")'))
+      }
+      await js('window.store.set("animeView", { mode: "group", order: "desc" })')
+    }
+
     // 慢速提示：限速 20 KB/s 製造「很慢」，等提示出現、打開換版本
     if (only === 'slow') {
       const titles = [

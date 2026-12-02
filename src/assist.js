@@ -92,6 +92,20 @@ function episodeInfo(title) {
   return { name, ep }
 }
 
+/**
+ * 作品頁依集數分組用：回傳集數（數字）、'batch'（合集，例如 [01-12]、全集、BDBOX）或 null（抓不到，例如劇場版）
+ */
+function episodeKey(title) {
+  const t = String(title || '')
+  if (/(?:\[|【|\s|第|^)\d{1,3}\s*[-~～]\s*\d{1,3}(?:\s*[話话集])?(?:\s*(?:Fin|END))?(?:\]|】|\s|$)/i.test(t)) return 'batch'
+  if (/合集|全集|Batch|BD-?BOX|Complete|全\s*\d+\s*[話话集]/i.test(t)) return 'batch'
+  const ep = episodeInfo(t).ep
+  if (ep != null) return ep
+  // 沒有集數、但標了 Fin / BD：通常是整季的 BD 合集（VCB-Studio 之類）
+  if (/\[Fin\]|\bFin\b|BDRip|BD\s?Rip|Blu-?ray|\bBD\b/i.test(t)) return 'batch'
+  return null
+}
+
 function sameEpisode(title, ep) {
   if (ep == null) return true
   const n = String(ep)

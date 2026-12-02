@@ -32,6 +32,12 @@
 - 資料位置：打包版在 exe 旁的 `data/`（hanabt-data.json、tasks.json、torrents/），開發時在專案的 `data/`。環境變數 `HANABT_DATA`、`HANABT_USERDATA` 可改位置，`HANABT_HIDDEN=1` 不顯示視窗（測試用）。
 - 預設下載資料夾：使用者「下載」資料夾底下的 `HanaBT`。
 
+## 作品頁依集數分組（v1.0.8 起）
+
+- `episodeKey(title)`（src/assist.js）：先看範圍（[01-12]、01-13Fin）、合集 / 全集 / BDBOX → 'batch'；再用 `episodeInfo` 的集數；沒有集數但有 Fin / BDRip / BD → 'batch'；都沒有 → null（「其他」）。
+- 整個作品都看不出集數（劇場版）就不分組，直接列表。顯示方式存在 data 的 `animeView`。
+- 已知限制：有些字幕組用「總集數」（間諜家家第三季同時有 1–13 和 38–50），沒辦法自動對應，會分成兩段。
+
 ## 下載加速與安全（v1.0.7 起）
 
 - **tracker**：`lib/trackers.js` 每天從 ngosang/trackerslist `trackers_best.txt`（jsDelivr，失敗改 GitHub Pages）更新，存 `data/trackers.json`；加上內建 8 個，最多 60 個。用同一個陣列當 WebTorrent 的 `tracker.announce`，更新時原地改內容，之後加入的種子就用新的（私有種子 WebTorrent 不會加）。
@@ -88,3 +94,4 @@
 - v1.0.5（2026-12-01）：分類 → 動畫新增「作品」分頁：依年份、季度（1/4/7/10 月）、類型（TV / 劇場版 / OVA / WEB）瀏覽，可依熱門、評分、播出日期排序。
 - v1.0.6（2026-12-01）：修正作品頁「搜尋關鍵字」框打不了字。原因：`input.onkeydown = (e) => e.key === "Enter" && rerun()` 對其他按鍵回傳 false，on 事件屬性回傳 false 等於 preventDefault。事件處理屬性一律寫成區塊、不回傳值（作品卡片的 onkeydown 也有同樣問題）。tools/test-ui.js 的 typing 模式用 sendInputEvent 真的打字驗證。
 - v1.0.7（2026-12-02）：下載加速（每天更新的公開 tracker、固定連線埠、慢速時建議同一集其他版本、列表標「可能沒人做種」）與安全（危險檔案警告與預設不勾、開啟檔案不執行程式、下載完成用 Windows Defender 掃描）。
+- v1.0.8（2026-12-02）：作品頁的資源依集數分組（合集、每一集、看不出集數的「其他」），組內依做種排序、預設展開前兩組，有集數跳轉、最新集在前 / 第 1 集在前、可切回依時間。一次讀 3 頁（240 筆），不夠按「載入更多」。
