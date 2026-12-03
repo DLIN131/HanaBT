@@ -137,6 +137,86 @@ app.whenReady().then(async () => {
     }
 
     // 作品頁依集數分組
+    // 老番加速：實際做種數（tracker scrape）、nyaa.si、老番模式
+    if (only === 'old') {
+      const samples = [
+        '[YakuboEncodes] Cowboy Bebop - 01 ~ 26 + Movie [BD 1080p 10bit][x265 HEVC][Dual Audio 5.1]',
+        '[NRN] Cowboy Bebop S01 1080p 10Bit X265 BDRip AAC 5.1 Dual Audio',
+        '[ToonsHub] The Apothecary Diaries S03E09 1080p NF WEB-DL AAC2.0 H.264',
+        '[SubsPlease] Sousou no Frieren S2 - 05 (1080p) [ABCD1234]',
+        'Cowboy Bebop (1998-1999) 480i R1 NTSC DVD ISO [Bandai Entertainment]',
+      ]
+      log('episodeKey', JSON.stringify(await js(`${JSON.stringify(samples)}.map((t) => episodeKey(t))`)))
+      log('sameEpisode S03E09', await js(`sameEpisode(${JSON.stringify(samples[2])}, 9)`))
+      log('latinNames', JSON.stringify(await js(`latinNames([{title:'[LoliHouse] 葬送的芙莉莲 / Sousou no Frieren - 29 [WebRip 1080p]'},{title:'【喵萌奶茶屋】★10月新番★[葬送的芙莉蓮 / Sousou no Frieren][29][1080p]'},{title:'[ANi] 某 / Other Name - 01 [1080P]'}])`)))
+
+      // 1. 老番作品頁（涼宮春日，2006）
+      let t0 = Date.now()
+      await go('#/anime?' + new URLSearchParams({ id: 485, name: '凉宫春日的忧郁', jp: '涼宮ハルヒの憂鬱', from: 'browse' }))
+      const ok = await waitFor(wc, '!!document.querySelector(".ep-group, .ep-groups .res") || !!document.querySelector(".feed-foot .center.muted")', 120000)
+      log('anime page loaded', ok, ((Date.now() - t0) / 1000).toFixed(1) + 's')
+      log('old badge', await js('document.querySelector(".old-badge")?.textContent'), '| tip', !!(await js('!!document.querySelector(".old-tip")')))
+      log('source chip', await js('[...document.querySelectorAll(".local-filters .chips")].find((c) => c.querySelector(".label").textContent === "來源")?.textContent'))
+      log('groups', await js('[...document.querySelectorAll(".ep-head")].slice(0, 6).map((b) => b.textContent.replace(/\\s+/g, " ").trim()).join(" || ")'))
+      log('live seed cells', await js('document.querySelectorAll(".stat.seed.live").length'), '/', await js('document.querySelectorAll(".stat.seed").length'))
+      log('first group rows', '\n' + (await js('[...document.querySelectorAll(".ep-group.open .res")].slice(0, 6).map((r) => "  " + r.querySelector(".sort-badge").textContent + " | " + r.querySelector(".stat.seed").textContent.trim() + " 做種 | " + r.querySelector(".res-title").textContent.slice(0, 80)).join("\\n")')))
+      await shot(win, 'old-1-anime')
+      // 依做種數
+      await js('[...document.querySelectorAll(".view-bar button")].find((b) => b.textContent === "做種多的在前").click()')
+      await sleep(500)
+      log('by seeds top', '\n' + (await js('[...document.querySelectorAll(".ep-groups .res")].slice(0, 8).map((r) => "  " + r.querySelector(".sort-badge").textContent + " | " + r.querySelector(".stat.seed").textContent.trim() + " | " + r.querySelector(".res-title").textContent.slice(0, 80)).join("\\n")')))
+      await shot(win, 'old-2-by-seeds')
+      // 只看 nyaa
+      await js('[...document.querySelectorAll(".local-filters .chips")].find((c) => c.querySelector(".label").textContent === "來源")?.querySelectorAll("button")[2]?.click()')
+      await sleep(500)
+      log('nyaa only rows', await js('document.querySelectorAll(".ep-groups .res").length'), 'non-nyaa', await js('[...document.querySelectorAll(".ep-groups .res .sort-badge")].filter((b) => b.textContent !== "nyaa").length'))
+      // 2. nyaa 資源的下載對話框（從 nyaa 拿 .torrent）
+      await js('document.querySelector(".ep-groups .res .dl-btn").click()')
+      const gotFiles = await waitFor(wc, '!!document.querySelector(".file-pick") || !!document.querySelector(".dl-body .error, .dl-body .err")', 60000)
+      log('nyaa dialog files', gotFiles, await js('document.querySelector(".pick-summary")?.textContent || document.querySelector(".dl-body").textContent'))
+      await waitFor(wc, '/實際/.test(document.querySelector(".dl-seeds")?.textContent || "")', 8000)
+      log('dialog seeds', await js('document.querySelector(".dl-seeds")?.textContent'), '| nyaa page btn', await js('!!document.querySelector(".src-page")'))
+      await shot(win, 'old-3-nyaa-dialog')
+      await js('document.querySelector(".modal .cancel").click()')
+      await js('window.store.set("animeView", { mode: "group", order: "desc" })')
+
+      // 2b. 換其他版本（動漫花園 + nyaa，依實際做種數）
+      await js(`findAlternatives('[LoliHouse] 葬送的芙莉莲 / Sousou no Frieren - 05 [WebRip 1080p HEVC-10bit AAC]', '')`)
+      await waitFor(wc, '!!document.querySelector(".alt-list .res") || !!document.querySelector(".alt-list .center.muted")', 60000)
+      log('alternatives', '\n' + (await js('[...document.querySelectorAll(".alt-list .res")].slice(0, 8).map((r) => "  " + r.querySelector(".sort-badge").textContent + " | " + r.querySelector(".stat.seed").textContent.trim() + (r.querySelector(".stat.seed.live") ? " live" : "") + " | " + r.querySelector(".res-title").textContent.slice(0, 80)).join("\\n") || document.querySelector(".alt-list").textContent')))
+      await shot(win, 'old-3b-alternatives')
+      await js('document.querySelector(".modal .cancel").click()')
+
+      // 3. 搜尋頁選 nyaa
+      await go('#/search?' + new URLSearchParams({ k: 'Cowboy Bebop', src: 'nyaa', order: 'seeders' }))
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 5', 60000)
+      log('nyaa search rows', await js('document.querySelectorAll(".res").length'), 'first', await js('document.querySelector(".res .res-title").textContent'), await js('document.querySelector(".res .stat.seed").textContent'))
+      await shot(win, 'old-4-search-nyaa')
+
+      // 4. 一般列表的實際做種數
+      await go('#/browse?sort=2&mode=list')
+      await waitFor(wc, 'document.querySelectorAll(".res").length > 10', 30000)
+      t0 = Date.now()
+      const live = await waitFor(wc, 'document.querySelectorAll(".stat.seed.live").length > 10', 20000)
+      log('list live seeds', live, ((Date.now() - t0) / 1000).toFixed(1) + 's', await js('document.querySelectorAll(".stat.seed.live").length'), '/', await js('document.querySelectorAll(".res").length'), 'hints', await js('JSON.stringify([...document.querySelectorAll(".res .seed-hint")].map((e) => e.textContent).slice(0, 5))'))
+      log('site vs real (first 8)', await js('[...document.querySelectorAll(".res")].slice(0, 8).map((r) => r.querySelector(".stat.seed").textContent.trim()).join(",")'))
+      await shot(win, 'old-5-list')
+
+      // 5. 新番不是老番
+      await go('#/week')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 3', 60000)
+      await js('document.querySelector(".grid .card").click()')
+      await waitFor(wc, '!!document.querySelector(".ep-group, .ep-groups .res") || !!document.querySelector(".feed-foot .center.muted")', 90000)
+      log('airing anime old badge', await js('!!document.querySelector(".old-badge")'), 'nyaa rows', await js('[...document.querySelectorAll(".sort-badge")].filter((b) => b.textContent === "nyaa").length'))
+
+      // 6. 設定
+      await go('#/settings')
+      await waitFor(wc, '!!document.querySelector(".live-tg")', 10000)
+      log('settings toggles', await js('document.querySelector(".live-tg").checked'), await js('document.querySelector(".nyaa-tg").checked'))
+      await js('document.querySelector(".live-tg").scrollIntoView()')
+      await shot(win, 'old-6-settings')
+    }
+
     if (only === 'episodes') {
       const samples = [
         '[ANi] Magical Explorer / 魔法★探險家 - 09 [1080P][Baha][WEB-DL][AAC AVC][CHT][MP4]',

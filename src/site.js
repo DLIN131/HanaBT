@@ -277,5 +277,99 @@ async function fetchSubjects({ year, month, cat }) {
   return list
 }
 
-window.site = { SITE, SORTS, SORT_INFO, POPULAR_TEAMS, listUrl, fetchList, fetchDetail, fetchTeams, fetchCalendar, fetchSubjects, parseList, parseDetail, torrentUrlFor }
+/** 單一作品的資料（播出日期、別名），快取 30 天 */
+async function fetchSubject(id) {
+  const all = window.store.get('bgmSubj', {})
+  const hit = all[id]
+  if (hit && Date.now() - hit.at < 30 * 86400e3) return hit
+  const x = JSON.parse(await window.hana.get(`https://api.bgm.tv/v0/subjects/${Number(id)}`))
+  const aliases = []
+  for (const row of x.infobox || []) {
+    if (!/别名|英文名|罗马/.test(row.key)) continue
+    const vals = Array.isArray(row.value) ? row.value.map((v) => v.v) : [row.value]
+    aliases.push(...vals.filter((v) => typeof v === 'string'))
+  }
+  const out = { at: Date.now(), date: x.date || '', name: x.name || '', cn: x.name_cn || '', aliases, eps: x.eps || x.total_episodes || 0, platform: x.platform || '' }
+  all[id] = out
+  // 只留最近 300 部
+  const keys = Object.keys(all)
+  if (keys.length > 300) for (const k of keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - 300)) delete all[k]
+  window.store.set('bgmSubj', all)
+  return out
+}
+
+// ================= nyaa.si（國際最大的動畫 BT 站，老番資源多、做種數準） =================
+const NYAA = 'https://nyaa.si'
+// 動漫花園分類 → nyaa 分類
+const NYAA_CAT = { 2: '1_0', 31: '1_0', 3: '3_0', 4: '2_0', 43: '2_0', 44: '2_0', 15: '2_0', 7: '1_4', 9: '6_2', 6: '4_0' }
+
+/** nyaa 搜尋語法：| = 或；多個字的詞用括號包起來 */
+function nyaaQuery(terms) {
+  const list = [...new Set(terms.map((t) => String(t || '').trim()).filter(Boolean))]
+  if (list.length === 1) return list[0]
+  return list.map((t) => (/\s/.test(t) ? `(${t})` : t)).join('|')
+}
+
+function nyaaUrl({ keyword, page = 1, sort = 2, order = 'seeders' }) {
+  const p = new URLSearchParams({ f: '0', c: NYAA_CAT[sort] || '0_0', q: keyword || '' })
+  if (order === 'seeders') p.set('s', 'seeders'), p.set('o', 'desc')
+  else if (order === 'date-asc') p.set('s', 'id'), p.set('o', 'asc')
+  else p.set('s', 'id'), p.set('o', 'desc')
+  if (page > 1) p.set('p', String(page))
+  return `${NYAA}/?${p}`
+}
+
+const pad = (n) => String(n).padStart(2, '0')
+const nyaaSize = (s) => s.replace(/\s*([KMGT])iB/i, (_, u) => u.toUpperCase() + 'B').replace(/\s*Bytes/i, 'B')
+
+function parseNyaa(html) {
+  const doc = parse(html)
+  const items = []
+  for (const tr of doc.querySelectorAll('table.torrent-list tbody tr')) {
+    const td = tr.children
+    if (td.length < 8) continue
+    const link = [...td[1].querySelectorAll('a[href^="/view/"]')].find((a) => !a.classList.contains('comments'))
+    const magnet = td[2].querySelector('a[href^="magnet:"]')?.getAttribute('href') || ''
+    if (!link || !magnet) continue
+    const num = (/\/view\/(\d+)/.exec(link.getAttribute('href')) || [])[1]
+    const title = link.getAttribute('title') || text(link)
+    const hash = (/btih:([0-9a-f]{40})/i.exec(magnet) || [])[1] || ''
+    const ts = Number(td[4].getAttribute('data-timestamp')) * 1000
+    const d = new Date(ts)
+    const date = ts ? `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` : text(td[4])
+    const group = (/^\s*[\[【]([^\]】]{1,40})[\]】]/.exec(title) || [])[1]
+    const n = (i) => num_(text(td[i]))
+    items.push({
+      id: 'nyaa:' + num,
+      source: 'nyaa',
+      path: '',
+      url: `${NYAA}/view/${num}`,
+      title,
+      date,
+      when: date,
+      sort: 2,
+      sortName: 'nyaa',
+      team: group ? { id: 'nyaa', name: group.replace(/❀/g, '').trim() } : null,
+      magnet,
+      hash: hash.toLowerCase(),
+      torrentUrl: `${NYAA}/download/${num}.torrent`,
+      size: nyaaSize(text(td[3])),
+      seeds: n(5),
+      leech: n(6),
+      complete: n(7),
+      // nyaa 的數字是它自己 tracker 即時統計的，可信
+      live: { seeds: n(5), leech: n(6), done: n(7) },
+      user: null,
+    })
+  }
+  const next = doc.querySelector('ul.pagination li.next')
+  return { items, hasNext: !!next && !next.classList.contains('disabled') }
+}
+const num_ = (s) => (/^\d+$/.test(s) ? Number(s) : 0)
+
+async function fetchNyaa(q) {
+  return parseNyaa(await window.hana.get(nyaaUrl(q)))
+}
+
+window.site = { SITE, NYAA, SORTS, SORT_INFO, POPULAR_TEAMS, listUrl, fetchList, fetchDetail, fetchTeams, fetchCalendar, fetchSubjects, fetchSubject, fetchNyaa, nyaaQuery, nyaaUrl, parseNyaa, parseList, parseDetail, torrentUrlFor }
 })()

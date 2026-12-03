@@ -323,3 +323,22 @@ section > .safety { max-width: 1100px; }
 .ep-body { padding: 0 10px 10px; }
 .ep-body .ep-more { margin: 8px 4px 0; }
 .view-bar .chips button:nth-of-type(3) { margin-left: 18px; }
+
+/* 實際做種數、nyaa、老番模式（v1.0.9） */
+.res-meta .stats { display: inline-flex; gap: 12px; }
+.res-meta .stat.seed.live { color: #3ee07f; font-weight: 700; }
+.res-meta .stat.seed:not(.live) { opacity: 0.75; }
+.res-meta .team.plain { cursor: default; }
+.res-meta .team.plain:hover { text-decoration: none; }
+.res-meta .hint:empty { display: none; }
+.live-n { color: #3ee07f; font-weight: 700; }
+.dl-seeds b { color: #3ee07f; }
+.sort-badge.nyaa { letter-spacing: 0.5px; }
+.old-badge { display: inline-block; vertical-align: 4px; margin-left: 8px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 6px; color: #ffd47a; background: rgba(255, 212, 122, 0.12); border: 1px solid rgba(255, 212, 122, 0.3); }
+.old-tip { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 14px; padding: 11px 14px; border-radius: var(--r-m); font-size: 13px; line-height: 1.6; color: var(--text-dim); background: rgba(255, 212, 122, 0.07); border: 1px solid rgba(255, 212, 122, 0.25); }
+.old-tip > .ic { flex-shrink: 0; width: 17px; height: 17px; margin-top: 2px; color: #ffd47a; }
+.old-tip b { color: var(--text); }
+.ep-group.recommend { border-color: rgba(62, 224, 127, 0.45); }
+.rec-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 5px; color: #3ee07f; background: rgba(62, 224, 127, 0.12); border: 1px solid rgba(62, 224, 127, 0.35); }
+.ep-head .seed-hint { margin-left: 8px; }
+.src-tip { font-size: 12px; padding: 2px 0 0; }

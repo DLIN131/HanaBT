@@ -25,7 +25,7 @@
 
 ## 運作方式
 
-- 網路請求都由主程序 `net.fetch` 代抓（`site:get`），只允許 share.dmhy.org / dl.dmhy.org / api.bgm.tv；頁面用 DOMParser 解析。
+- 網路請求都由主程序 `net.fetch` 代抓（`site:get`），只允許 share.dmhy.org / dl.dmhy.org / api.bgm.tv / nyaa.si；頁面用 DOMParser 解析。
 - 作品頁（從時間表點進來）：用 `keywordCandidates` 從 bangumi 名稱猜關鍵字（完整名稱 → 去掉「第二季」之類 → 第一段 → 日文名），第一個有結果的存到 data 的 `kw`，使用者可以改。結果在本地用字幕組 / 畫質 / 字幕語言 / 單集合集篩選（`titleTags` 從標題猜）。
 - 追番：`follows` 陣列（key = `bgm:<id>` 或 `kw:<關鍵字>`），`seen` = 看過的最新發佈時間，比它新的標「新」。
 - 下載：`lib/manager.js` 管任務（data/tasks.json），每秒推 `dl:update`。狀態 meta / downloading / paused / done / seeding / error。完成後預設停止並刪掉沒勾選檔案被撐大的部分（`cleanupUnselected`），設定可改成繼續做種。關閉程式時存 bitfield，下次啟動接著下載。
@@ -70,6 +70,19 @@
 - CSP 要允許 `media-src http://127.0.0.1:* blob:`、`connect-src http://127.0.0.1:*`。
 - 測試：`TEST_COMPLETE=1 electron tools/test-ui.js <dir> "stream:<關鍵字>"` 會挑做種最多的一筆播放、拖到 60%、等下載完、從下載清單重播、刪掉。注意：Git Bash 裡中文參數後面再接參數，Electron 會直接 exit 127，所以 complete 用環境變數傳。
 
+## 老番加速：實際做種數、nyaa.si、老番模式（v1.0.9 起）
+
+- **實際做種數**：`lib/scrape.js` 向公開 tracker scrape（BEP 15 UDP：connect → scrape，一次最多 70 個 hash；外加 nyaa 的 HTTP tracker `/scrape`，自己寫的最小 bencode 解碼），10 個 tracker 同時查、各取最大值；一半以上回了再等 600 ms 就收工（約 1 秒，不用等最慢的 3 秒逾時）。結果快取 10 分鐘。全部 tracker 都沒回（沒網路 / UDP 被擋）不當成 0 人。IPC `net:scrape`。
+- 頁面（`src/assist.js`）：`liveStats(items)` 查過的設 `it.scraped`、結果放 `it.live`；`seedsOf / leechOf / doneOf` 取網站數字和實際數字的最大值。一般列表先畫、查到再更新那幾列（`row._refresh`）；作品頁和換其他版本等查完再畫（才能依做種排序）。綠色粗體 = 實際人數。`seedHint`：查過的直接講「目前沒人做種」/「做種很少」（≤ 2）。設定 `liveSeeds` 可關。
+- 實測（2026-12-03）：涼宮春日的動漫花園資源，網站寫 0～1 人做種，實際 4～13 人；分類列表 80 筆約 0.9 秒查完。
+- **nyaa.si**（`src/site.js` 的 `fetchNyaa`）：讀 HTML 列表 `/?f=0&c=1_0&q=&s=seeders&o=desc&p=N`（RSS 不支援排序和分頁，固定 75 筆）。`table.torrent-list tbody tr`：標題 `a[href^="/view/"]`（排除 `.comments`）、`/download/N.torrent`、磁力、大小（GiB → GB）、`data-timestamp`、做種 / 下載 / 完成（nyaa 自己的 tracker 即時統計，可信，直接當 `live`）。下一頁看 `ul.pagination li.next` 沒有 disabled。資源是 `source: 'nyaa'`、`path: ''`（沒有資源頁：點標題直接開下載對話框，對話框有連到 nyaa 頁面的按鈕），字幕組從標題開頭的 [] 抓。主程序 ALLOWED_HOSTS 加了 nyaa.si。
+- nyaa 搜尋語法：空白 = AND、`|` = OR，多個字的詞要用括號，例如 `(Suzumiya Haruhi)|涼宮ハルヒの憂鬱`（引號跟 | 混用結果會錯）。不會自動對應簡繁，中日文要完全符合。坑：Git Bash 的 curl `--data-urlencode` 會用系統編碼（Big5）送中文，測試要用 node 的 encodeURIComponent。
+- 作品頁（`showResults`）：動漫花園 3 頁 + nyaa 做種多的前 75 筆，用 hash 合併（`mergeByHash`：留動漫花園那筆、數字取大）。nyaa 的搜尋詞 = 關鍵字 + 日文名 + 英文 / 羅馬拼音名（bangumi 別名，加上 `latinNames` 從動漫花園標題「中文名 / Romaji - 05」裡出現兩次以上的）。篩選多了「來源」；字幕組改用名稱分組（`teamKey`，兩個網站的同名字幕組合在一起）；「類型：合集」改用 `episodeKey === 'batch'`；顯示多了「做種多的在前」。追番的「新」只看動漫花園的資源。設定 `nyaa` 可關。
+- **老番模式**：`fetchSubject(id)`（bangumi `/v0/subjects/{id}`，快取 30 天、最多 300 部，存在 data 的 `bgmSubj`）拿播出日期和別名；播出超過一年 = 老番：標題旁「老番 · 年份」、提示框、多用日文名搜一次動漫花園、nyaa 多帶英文名、合集組標「老番推薦」且只預設展開合集、看不出集數時依做種排序。
+- 搜尋頁可選來源（動漫花園 / nyaa.si），nyaa 的排序有「做種多」，不顯示「追蹤這個關鍵字」（追番只看動漫花園）。換其他版本也搜 nyaa（`excludePath` 是空字串時不排除，否則 nyaa 的資源會全部被排掉）。
+- 標題解析補強：`S03E09` 這種集數；沒有集數的 `S01` / `Season 2` / BDMV / DVD 算合集；「Season 3 - 08」「Part 2 - 05」先拿掉季數再找 01-12 這種範圍（以前會誤判成合集），`sameEpisode` 也一樣。
+- 測試：`tools/test-ui.js <dir> old`（標題解析、涼宮春日作品頁、依做種、只看 nyaa、nyaa 資源的下載對話框、換其他版本、搜尋 nyaa、列表的實際做種數、新番不是老番、設定）。
+
 ## 發佈與程式內更新
 
 - Repo：github.com/DLIN131/HanaBT（PUBLIC，2026-12-01 使用者要求推上去）。推到 main → `.github/workflows/release.yml`（windows-latest、Node 22）`APP_VERSION=1.0.<run_number> node pack.js` → `HanaBT-Windows.zip` → Release `v1.0.<run_number>`，說明 = commit 訊息（繁體中文、寫給使用者看）。只改 .md 不發版。
@@ -95,3 +108,4 @@
 - v1.0.6（2026-12-01）：修正作品頁「搜尋關鍵字」框打不了字。原因：`input.onkeydown = (e) => e.key === "Enter" && rerun()` 對其他按鍵回傳 false，on 事件屬性回傳 false 等於 preventDefault。事件處理屬性一律寫成區塊、不回傳值（作品卡片的 onkeydown 也有同樣問題）。tools/test-ui.js 的 typing 模式用 sendInputEvent 真的打字驗證。
 - v1.0.7（2026-12-02）：下載加速（每天更新的公開 tracker、固定連線埠、慢速時建議同一集其他版本、列表標「可能沒人做種」）與安全（危險檔案警告與預設不勾、開啟檔案不執行程式、下載完成用 Windows Defender 掃描）。
 - v1.0.8（2026-12-02）：作品頁的資源依集數分組（合集、每一集、看不出集數的「其他」），組內依做種排序、預設展開前兩組，有集數跳轉、最新集在前 / 第 1 集在前、可切回依時間。一次讀 3 頁（240 筆），不夠按「載入更多」。
+- v1.0.9（2026-12-03）：老番加速：向公開 tracker 查實際做種人數（取代網站不準的數字，列表、作品頁、換版本都用）；加入 nyaa.si 資源（作品頁合併、搜尋頁可選來源、換版本也搜）；老番模式（播出超過一年：加搜日文 / 英文名、推薦合集、依做種排序）；修正「Season 3 - 08」被當成合集。

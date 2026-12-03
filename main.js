@@ -6,6 +6,7 @@ const updater = require('./updater')
 const stream = require('./lib/stream')
 const player = require('./lib/player')
 const { isDangerous } = require('./lib/safety')
+const { scrape } = require('./lib/scrape')
 
 // 紀錄放在程式自己的資料夾（data/），方便整包備份；開發時放專案資料夾。
 // HANABT_DATA 可以指定別的位置（測試用，避免碰到正式資料）。
@@ -14,7 +15,7 @@ const STORE = path.join(DATA_DIR, 'hanabt-data.json')
 if (process.env.HANABT_USERDATA) app.setPath('userData', process.env.HANABT_USERDATA)
 
 const SITE = 'https://share.dmhy.org'
-const ALLOWED_HOSTS = ['share.dmhy.org', 'dl.dmhy.org', 'api.bgm.tv']
+const ALLOWED_HOSTS = ['share.dmhy.org', 'dl.dmhy.org', 'api.bgm.tv', 'nyaa.si']
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
 
 let mainWin = null
@@ -30,6 +31,8 @@ const DEFAULT_SETTINGS = {
   streamKeep: 'ask', // 邊下邊播看完：ask / keep / delete
   port: 0, // BT 連線埠（第一次啟動隨機挑一個固定下來）
   scan: true, // 下載完成後用 Windows Defender 掃描
+  nyaa: true, // 作品頁同時搜尋 nyaa.si
+  liveSeeds: true, // 向公開 tracker 查實際做種數
 }
 
 function loadStore() {
@@ -71,7 +74,9 @@ async function get(url, as = 'text') {
   // bangumi.tv 的 API 要求 User-Agent 寫明是哪個程式
   const headers = href.startsWith('https://api.bgm.tv/')
     ? { 'User-Agent': `HanaBT/${app.getVersion()} (https://github.com/DLIN131/HanaBT)`, Accept: 'application/json' }
-    : { 'User-Agent': UA, Referer: SITE + '/', 'Accept-Language': 'zh-TW,zh;q=0.9' }
+    : href.startsWith('https://nyaa.si/')
+      ? { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' }
+      : { 'User-Agent': UA, Referer: SITE + '/', 'Accept-Language': 'zh-TW,zh;q=0.9' }
   const res = await net.fetch(href, {
     headers,
     cache: 'no-store',
@@ -220,6 +225,7 @@ function setupIpc() {
   ipcMain.handle('player:detect', () => player.detect())
   ipcMain.handle('net:info', () => manager.netInfo())
   ipcMain.handle('net:refresh-trackers', () => manager.refreshTrackers())
+  ipcMain.handle('net:scrape', (_e, hashes) => scrape(Array.isArray(hashes) ? hashes : []))
   ipcMain.handle('app:relaunch', () => {
     app.relaunch()
     app.quit()

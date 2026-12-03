@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('hana', {
   net: {
     info: () => ipcRenderer.invoke('net:info'),
     refreshTrackers: () => ipcRenderer.invoke('net:refresh-trackers'),
+    scrape: (hashes) => ipcRenderer.invoke('net:scrape', hashes),
   },
   relaunch: () => ipcRenderer.invoke('app:relaunch'),
   update: {

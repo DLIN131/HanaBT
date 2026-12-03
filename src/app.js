@@ -144,26 +144,42 @@ function titleTags(t) {
 }
 
 function sortBadge(sort, name) {
+  if (name === 'nyaa') return '<span class="sort-badge nyaa" style="--c:#3fa9f5" title="來自 nyaa.si">nyaa</span>'
   const s = SORT_INFO[sort] || { name: name || '其他', color: '#a6a6b8' }
   return `<span class="sort-badge" style="--c:${s.color || '#a6a6b8'}">${esc(s.name)}</span>`
+}
+
+/** 做種 / 下載中 / 完成：查過公開 tracker 的用實際人數（綠色），沒查過的是網站統計 */
+function statsHtml(it) {
+  const src = it.live ? '實際人數（公開 tracker 統計）' : '網站統計（只算網站自己的 tracker，實際通常更多）'
+  return `<span class="stat seed ${it.live ? 'live' : ''}" title="做種 · ${src}">${ic('up')}${seedsOf(it)}</span>
+    <span class="stat leech" title="下載中 · ${src}">${ic('down')}${leechOf(it)}</span>
+    <span class="stat done" title="已完成 · ${src}">${ic('check')}${doneOf(it)}</span>`
+}
+
+/** 列表畫好之後再查實際做種數，查到就更新那幾列 */
+function refreshLive(rows) {
+  const items = rows.map((r) => r._it)
+  liveStats(items).then((changed) => {
+    if (changed) for (const r of rows) r._refresh?.()
+  })
 }
 
 // 一筆資源（列表裡的一列）
 function resRow(it, opts = {}) {
   const tags = titleTags(it.title)
+  const href = it.source === 'nyaa' ? '#' : `#/topic?p=${encodeURIComponent(it.path)}`
   const row = h(`<div class="res ${opts.isNew ? 'is-new' : ''}">
     ${sortBadge(it.sort, it.sortName)}
     <div class="res-main">
-      <a class="res-title" href="#/topic?p=${encodeURIComponent(it.path)}" title="${esc(it.title)}">${opts.isNew ? '<b class="new-dot">新</b>' : ''}${esc(it.title)}</a>
+      <a class="res-title" href="${href}" title="${esc(it.title)}">${opts.isNew ? '<b class="new-dot">新</b>' : ''}${esc(it.title)}</a>
       <div class="res-meta">
-        ${it.team ? `<span class="team" data-team="${it.team.id}" title="只看這個字幕組">${esc(it.team.name)}</span>` : it.user ? `<span class="user">${esc(it.user.name)}</span>` : ''}
+        ${it.team ? `<span class="team" title="只看這個字幕組">${esc(it.team.name)}</span>` : it.user ? `<span class="user">${esc(it.user.name)}</span>` : ''}
         <span title="${esc(it.date)}">${esc(it.when)}</span>
         <span class="size">${esc(it.size)}</span>
-        <span class="stat seed" title="做種">${ic('up')}${it.seeds}</span>
-        <span class="stat leech" title="下載中">${ic('down')}${it.leech}</span>
-        <span class="stat done" title="已完成">${ic('check')}${it.complete}</span>
+        <span class="stats">${statsHtml(it)}</span>
         ${tags.map(([k, v]) => `<span class="tt tt-${k}">${v}</span>`).join('')}
-        ${seedHint(it)}
+        <span class="hint">${seedHint(it)}</span>
       </div>
     </div>
     <div class="res-actions">
@@ -175,9 +191,21 @@ function resRow(it, opts = {}) {
   row.querySelector('.dl-btn').onclick = () => openDownload(it)
   row.querySelector('.play-btn').onclick = () => openStream(it)
   row.querySelector('.copy').onclick = () => copy(it.magnet, '已複製磁力連結')
+  // nyaa 的資源沒有動漫花園的資源頁：點標題直接看檔案清單
+  if (it.source === 'nyaa')
+    row.querySelector('.res-title').onclick = (e) => {
+      e.preventDefault()
+      openDownload(it)
+    }
   const team = row.querySelector('.team')
-  if (team && opts.onTeam) team.onclick = () => opts.onTeam(it.team)
-  else if (team) team.onclick = () => go(`#/browse?team=${it.team.id}`)
+  if (team && opts.onTeam) team.onclick = () => opts.onTeam(it)
+  else if (team && it.source !== 'nyaa') team.onclick = () => go(`#/browse?team=${it.team.id}`)
+  else if (team) team.classList.add('plain')
+  row._it = it
+  row._refresh = () => {
+    row.querySelector('.stats').innerHTML = statsHtml(it)
+    row.querySelector('.hint').innerHTML = seedHint(it)
+  }
   return row
 }
 
@@ -199,14 +227,17 @@ function feed(container, q, opts = {}) {
     busy = true
     foot.replaceChildren(loading())
     try {
-      const r = await window.site.fetchList({ ...q, page: page + 1 })
+      const r = await (opts.fetch || window.site.fetchList)({ ...q, page: page + 1 })
       page++
+      const rows = []
       for (const it of r.items) {
         all.push(it)
         if (opts.filter && !opts.filter(it)) continue
-        list.appendChild(resRow(it, { onTeam: opts.onTeam, isNew: opts.isNew?.(it) }))
+        rows.push(resRow(it, { onTeam: opts.onTeam, isNew: opts.isNew?.(it) }))
         count++
       }
+      list.append(...rows)
+      refreshLive(rows)
       opts.onPage?.(r.items, all)
       done = !r.hasNext || !r.items.length || (opts.maxPages && page >= opts.maxPages)
       foot.replaceChildren()
@@ -301,7 +332,7 @@ async function openDownload(it) {
   const box = h(`<div class="dl-dialog">
     <h3>下載</h3>
     <div class="dl-title">${esc(it.title)}</div>
-    ${it.seeds !== undefined ? `<div class="dl-seeds muted" title="網站只統計自己的 tracker，實際找得到的人通常更多">網站統計：${it.seeds} 人做種 · ${it.leech} 人下載中 ${seedHint(it)}</div>` : ''}
+    ${it.seeds !== undefined ? '<div class="dl-seeds muted"></div>' : ''}
     <div class="safety"></div>
     <div class="dl-body"></div>
     <div class="dl-dir"><span class="muted">存到</span><span class="dir-path"></span><button class="small change-dir">${ic('folder')}變更</button></div>
@@ -309,6 +340,7 @@ async function openDownload(it) {
       <button class="watch" disabled>${ic('play')}線上看</button>
       <button class="ext" title="交給電腦上的 BT 軟體（qBittorrent 等）">${ic('open')}用外部 BT 程式</button>
       <button class="copy-mg">${ic('magnet')}複製磁力</button>
+      ${it.url ? `<button class="icon-btn src-page" title="在 nyaa.si 開啟資源頁面">${ic('link')}</button>` : ''}
       <span class="grow"></span>
       <button class="cancel">取消</button>
       <button class="primary start" disabled>${ic('download')}開始下載</button>
@@ -318,6 +350,15 @@ async function openDownload(it) {
   let alive = true
   const m = modal(box, { wide: true, onClose: () => (alive = false) })
   const body = box.querySelector('.dl-body')
+  const seedsEl = box.querySelector('.dl-seeds')
+  const drawSeeds = () => {
+    if (!seedsEl) return
+    seedsEl.innerHTML = it.live
+      ? `<span class="live-n" title="向公開 tracker 查到的人數（只靠 DHT 的人查不到，實際可能更多）">實際：<b>${seedsOf(it)}</b> 人做種 · ${leechOf(it)} 人下載中 · ${doneOf(it)} 人下載完</span> ${seedHint(it)}`
+      : `<span title="網站只統計自己的 tracker，實際找得到的人通常更多">網站統計：${it.seeds} 人做種 · ${it.leech} 人下載中</span> ${seedHint(it)}`
+  }
+  drawSeeds()
+  liveStats([it]).then(() => alive && drawSeeds())
   const dirEl = box.querySelector('.dir-path')
   const startBtn = box.querySelector('.start')
   dirEl.textContent = dir
@@ -327,6 +368,7 @@ async function openDownload(it) {
   }
   box.querySelector('.cancel').onclick = m.close
   box.querySelector('.copy-mg').onclick = () => copy(it.magnet, '已複製磁力連結')
+  box.querySelector('.src-page')?.addEventListener('click', () => window.hana.external(it.url))
   box.querySelector('.ext').onclick = () => {
     window.hana.external(it.magnet)
     m.close()
@@ -542,7 +584,7 @@ function animeCard(a, from = 'week') {
   const img = el.querySelector('img')
   if (a.cover) img.src = a.cover
   else img.remove()
-  const open = () => go(`#/anime?${new URLSearchParams({ id: a.id, name: a.name, jp: a.jp, cover: a.cover || '', from })}`)
+  const open = () => go(`#/anime?${new URLSearchParams({ id: a.id, name: a.name, jp: a.jp, cover: a.cover || '', date: a.date || a.airDate || '', from })}`)
   el.onclick = open
   el.onkeydown = (e) => {
     e.key === 'Enter' && open()
@@ -621,7 +663,7 @@ async function pageBrowse(q) {
     sel.value && set({ team: Number(sel.value) })
   }
 
-  feed(view, { sort, team }, { onTeam: (t) => set({ team: t.id }) })
+  feed(view, { sort, team }, { onTeam: (it) => set({ team: it.team.id }) })
 }
 
 async function browseWorks(filters, w, set) {
@@ -766,6 +808,9 @@ async function pageAnime(q) {
   const body = h('<div></div>')
   view.appendChild(body)
   const id = renderId
+  // 播出日期和別名（判斷是不是老番、nyaa 用英文名搜）
+  const subjP = window.site.fetchSubject(q.id).catch(() => null)
+  let extra = { jp: q.jp || '' }
 
   let keyword = followed?.keyword || kwCache[key] || ''
   if (!keyword) {
@@ -804,47 +849,100 @@ async function pageAnime(q) {
       f.keyword = k
       window.store.set('follows', list)
     }
-    showResults(body, k, key)
+    showResults(body, k, key, extra)
   }
   head.querySelector('.kw-go').onclick = rerun
   input.onkeydown = (e) => {
     e.key === 'Enter' && rerun()
   }
-  showResults(body, keyword, key)
+  const subj = await Promise.race([subjP, new Promise((r) => setTimeout(() => r(null), 5000))])
+  if (id !== renderId) return
+  extra = { jp: q.jp || subj?.name || '', aliases: subj?.aliases || [], old: isOldWork(subj?.date || q.date) }
+  if (extra.old) head.querySelector('h1').insertAdjacentHTML('beforeend', ` <span class="old-badge" title="播出超過一年">老番 · ${esc((subj?.date || q.date || '').slice(0, 4))}</span>`)
+  showResults(body, keyword, key, extra)
 }
 
-/** 某個關鍵字的資源：可以在本地用字幕組、畫質、語言篩選 */
-function showResults(body, keyword, followKey) {
+/** 播出超過一年的算老番 */
+function isOldWork(date) {
+  const t = Date.parse(date || '')
+  return Number.isFinite(t) && Date.now() - t > 365 * 86400e3
+}
+
+/** 從動漫花園的標題找英文 / 羅馬拼音名稱（「葬送的芙莉莲 / Sousou no Frieren - 29」→ Sousou no Frieren），給 nyaa 搜尋用 */
+function latinNames(items) {
+  const count = new Map()
+  for (const it of items) {
+    if (it.source === 'nyaa') continue
+    for (let seg of it.title.split(/\s*[/|｜]\s*/)) {
+      seg = seg
+        .replace(/^(\s*(\[[^\]]*\]|【[^】]*】|★[^★]*★))+\s*/, '')
+        .replace(/\s[-–]\s*\d.*$/, '')
+        .replace(/\s*[[\]【】()（）].*$/, '')
+        .trim()
+      if (seg.length < 5 || seg.length > 60 || !/^[A-Za-z0-9 :;'!?.,&×\-]+$/.test(seg) || !/[A-Za-z]{3}/.test(seg)) continue
+      if (/\b(\d{3,4}p|x26[45]|HEVC|AVC|AAC|FLAC|WEB|WebRip|BDRip|CHS|CHT|MP4|MKV|Baha|10bit)\b/i.test(seg)) continue
+      const k = seg.toLowerCase()
+      count.set(k, { name: seg, n: (count.get(k)?.n || 0) + 1 })
+    }
+  }
+  return [...count.values()]
+    .filter((x) => x.n >= 2)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 2)
+    .map((x) => x.name)
+}
+
+const teamKey = (it) => (it.team ? 'n:' + it.team.name.toLowerCase() : 'u' + (it.user?.id || 0))
+
+/**
+ * 某個關鍵字的資源：動漫花園 + nyaa.si，查實際做種數，可以在本地用來源、字幕組、畫質、語言篩選。
+ * extra：{ jp, aliases, old }（作品頁才有；old = 老番模式）
+ */
+function showResults(body, keyword, followKey, extra = {}) {
   body.replaceChildren()
-  const state = { team: '', res: '', lang: '', pack: '' }
+  const old = !!extra.old
+  const useNyaa = window.store.settings().nyaa !== false
+  const state = { src: '', team: '', res: '', lang: '', pack: '' }
+  if (old)
+    body.appendChild(
+      h(`<div class="old-tip">${ic('refresh')}<div><b>老番模式</b>：這部播出超過一年，很多單集種子已經沒人做了。${useNyaa ? '已經同時搜尋 nyaa.si 和日文 / 英文名稱，' : '已經加搜日文名稱，'}做種數是向公開 tracker 查到的<b>實際人數</b>。<b>建議下載合集</b>，做種的人通常最多。</div></div>`),
+    )
   const bar = h('<div class="filters local-filters"></div>')
   body.appendChild(bar)
   const teams = new Map()
   const seen = followKey ? follows().find((f) => f.key === followKey)?.seen || '' : ''
   let newest = ''
   let f = null
+  const redraw = () => (drawBar(), f.refilter())
   const drawBar = () => {
     bar.replaceChildren()
+    if (all.some((it) => it.source === 'nyaa')) {
+      const n = all.filter((it) => it.source === 'nyaa').length
+      bar.appendChild(chips('來源', [['', '全部'], ['dmhy', `動漫花園 (${all.length - n})`], ['nyaa', `nyaa.si (${n})`]], state.src, (v) => ((state.src = v), redraw())))
+    }
     const teamOpts = [['', '全部'], ...[...teams.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 18).map(([k, v]) => [k, `${v.name} (${v.n})`])]
-    if (teams.size > 1) bar.appendChild(chips('字幕組', teamOpts, state.team, (v) => ((state.team = v), drawBar(), f.refilter())))
-    bar.appendChild(chips('畫質', [['', '全部'], ['4K', '4K'], ['1080P', '1080P'], ['720P', '720P']], state.res, (v) => ((state.res = v), drawBar(), f.refilter())))
-    bar.appendChild(chips('字幕', [['', '全部'], ['繁中', '繁中'], ['簡中', '簡中'], ['簡繁', '簡繁']], state.lang, (v) => ((state.lang = v), drawBar(), f.refilter())))
-    bar.appendChild(chips('類型', [['', '全部'], ['single', '單集'], ['合集', '合集']], state.pack, (v) => ((state.pack = v), drawBar(), f.refilter())))
+    if (teams.size > 1) bar.appendChild(chips('字幕組', teamOpts, state.team, (v) => ((state.team = v), redraw())))
+    bar.appendChild(chips('畫質', [['', '全部'], ['4K', '4K'], ['1080P', '1080P'], ['720P', '720P']], state.res, (v) => ((state.res = v), redraw())))
+    bar.appendChild(chips('字幕', [['', '全部'], ['繁中', '繁中'], ['簡中', '簡中'], ['簡繁', '簡繁']], state.lang, (v) => ((state.lang = v), redraw())))
+    bar.appendChild(chips('類型', [['', '全部'], ['single', '單集'], ['合集', '合集']], state.pack, (v) => ((state.pack = v), redraw())))
   }
   const filter = (it) => {
     const tags = Object.fromEntries(titleTags(it.title).map(([k, v]) => [k, v]))
-    if (state.team && (it.team ? 't' + it.team.id : 'u' + (it.user?.id || 0)) !== state.team) return false
+    if (state.src === 'nyaa' && it.source !== 'nyaa') return false
+    if (state.src === 'dmhy' && it.source === 'nyaa') return false
+    if (state.team && teamKey(it) !== state.team) return false
     if (state.res && tags.res !== state.res) return false
     if (state.lang && tags.lang !== state.lang) return false
-    if (state.pack === '合集' && !tags.pack) return false
-    if (state.pack === 'single' && tags.pack) return false
+    const isPack = it.epKey === 'batch' || !!tags.pack
+    if (state.pack === '合集' && !isPack) return false
+    if (state.pack === 'single' && isPack) return false
     return true
   }
-  // 顯示方式：依集數分組（預設）或依時間；集數排序新→舊或舊→新（記住上次的選擇）
+  // 顯示方式：依集數分組（預設）、依時間、做種多的在前；集數排序新→舊或舊→新（記住上次的選擇）
   const viewOpt = window.store.get('animeView', { mode: 'group', order: 'desc' })
   const drawViewBar = () => {
     viewBar.replaceChildren(
-      chips('顯示', [['group', '依集數分組'], ['time', '依時間']], viewOpt.mode, (v) => setView({ mode: v })),
+      chips('顯示', [['group', '依集數分組'], ['time', '依時間'], ['seeds', '做種多的在前']], viewOpt.mode, (v) => setView({ mode: v })),
     )
     if (viewOpt.mode === 'group') viewBar.firstElementChild.append(...chips('', [['desc', '最新集在前'], ['asc', '第 1 集在前']], viewOpt.order, (v) => setView({ order: v })).querySelectorAll('button'))
   }
@@ -861,41 +959,80 @@ function showResults(body, keyword, followKey) {
   const foot = h('<div class="feed-foot"></div>')
   body.append(jump, listBox, foot)
 
-  // 資源一次讀 3 頁（240 筆，通常涵蓋一整季），不夠再按「載入更多」
-  const all = []
+  // 動漫花園一次讀 3 頁（240 筆，通常涵蓋一整季）+ nyaa 做種多的前 75 筆，不夠再按「載入更多」
+  let all = []
   let page = 0
   let hasNext = true
+  let nyaaPage = 0
+  let nyaaNext = useNyaa
+  let nyaaTerms = null
+  let jpDone = !old || !extra.jp
   let loading_ = false
-  const isNew = followKey && seen ? (it) => it.date > seen : () => false
-  const onTeam = (t) => {
-    state.team = 't' + t.id
-    drawBar()
-    draw()
+  const isNew = followKey && seen ? (it) => it.source !== 'nyaa' && it.date > seen : () => false
+  const onTeam = (it) => {
+    state.team = teamKey(it)
+    redraw()
   }
   f = { refilter: () => draw() }
   const row = (it) => resRow(it, { onTeam, isNew: isNew(it) })
 
   async function loadMore(pages = 3) {
-    if (loading_ || !hasNext) return
+    if (loading_ || !(hasNext || nyaaNext)) return
     loading_ = true
     foot.replaceChildren(loading(all.length ? '載入更舊的資源…' : '找資源中…'))
     try {
+      const got = []
       for (let i = 0; i < pages && hasNext; i++) {
         const r = await window.site.fetchList({ keyword, page: page + 1 })
         if (!body.isConnected) return
         page++
         hasNext = r.hasNext && r.items.length > 0
-        for (const it of r.items) {
-          all.push(it)
-          it.epKey = episodeKey(it.title)
-          const k = it.team ? 't' + it.team.id : 'u' + (it.user?.id || 0)
-          const e = teams.get(k) || { name: it.team?.name || it.user?.name || '未知', n: 0 }
-          e.n++
-          teams.set(k, e)
-          if (it.date > newest) newest = it.date
-        }
+        got.push(...r.items)
       }
-      if (followKey) markSeen(followKey, newest)
+      // 老番：標題常常只有日文名，再用日文名搜一次
+      if (!jpDone) {
+        jpDone = true
+        const jp = cleanName(extra.jp)
+        if (jp && jp !== keyword) got.push(...(await window.site.fetchList({ keyword: jp }).catch(() => ({ items: [] }))).items)
+      }
+      if (nyaaNext) {
+        if (!nyaaTerms) {
+          const terms = keyword.split('|')
+          if (extra.jp) terms.push(cleanName(extra.jp))
+          // 英文 / 羅馬拼音名稱：bangumi 的別名 + 動漫花園標題裡常見的
+          const latin = [...(extra.aliases || []).filter((a) => /^[A-Za-z0-9 :;'!?.,&×\-]{6,}$/.test(a)), ...latinNames([...all, ...got])]
+          terms.push(...latin.slice(0, old ? 3 : 1))
+          nyaaTerms = [...new Set(terms.map((t) => t.trim()).filter(Boolean))].slice(0, 5)
+        }
+        foot.replaceChildren(loading('搜尋 nyaa.si…'))
+        try {
+          const r = await window.site.fetchNyaa({ keyword: window.site.nyaaQuery(nyaaTerms), page: nyaaPage + 1 })
+          nyaaPage++
+          nyaaNext = r.hasNext && r.items.length > 0
+          got.push(...r.items)
+        } catch (e) {
+          // nyaa 連不上（被擋 / 維護）不影響動漫花園的結果
+          console.warn('[nyaa]', e)
+          nyaaNext = false
+        }
+        if (!body.isConnected) return
+      }
+      for (const it of got) {
+        it.epKey = episodeKey(it.title)
+        if (it.source !== 'nyaa' && it.date > newest) newest = it.date
+      }
+      all = mergeByHash([...all, ...got])
+      teams.clear()
+      for (const it of all) {
+        const k = teamKey(it)
+        const e = teams.get(k) || { name: it.team?.name || it.user?.name || '未知', n: 0 }
+        e.n++
+        teams.set(k, e)
+      }
+      if (followKey && newest) markSeen(followKey, newest)
+      foot.replaceChildren(loading('查詢實際做種人數…'))
+      await liveStats(all)
+      if (!body.isConnected) return
       drawBar()
       draw()
     } catch (e) {
@@ -910,12 +1047,14 @@ function showResults(body, keyword, followKey) {
   function drawFoot() {
     foot.replaceChildren()
     if (!all.length) return foot.appendChild(h('<div class="center muted">找不到資源，試試改短一點的關鍵字</div>'))
-    if (hasNext) {
+    if (hasNext || nyaaNext) {
       const b = h(`<button class="more-btn">載入更多（更舊的資源）</button>`)
       b.onclick = () => loadMore(3)
       foot.appendChild(b)
     } else foot.appendChild(h(`<div class="end muted">共 ${all.length} 筆資源，已經全部載入</div>`))
   }
+
+  const bySeeds = (a, b) => seedsOf(b) - seedsOf(a) || doneOf(b) - doneOf(a) || b.date.localeCompare(a.date)
 
   function draw() {
     const items = all.filter(filter)
@@ -925,10 +1064,11 @@ function showResults(body, keyword, followKey) {
       if (all.length) listBox.appendChild(h('<div class="center muted">沒有符合篩選條件的資源</div>'))
       return
     }
-    // 依時間；或者整個作品都看不出集數（劇場版之類），分組沒意義，直接列出來
-    if (viewOpt.mode === 'time' || !items.some((it) => typeof it.epKey === 'number')) {
+    // 依時間 / 做種數；或者整個作品都看不出集數（劇場版之類），分組沒意義，直接列出來
+    if (viewOpt.mode !== 'group' || !items.some((it) => typeof it.epKey === 'number')) {
+      const sorted = viewOpt.mode === 'seeds' || (viewOpt.mode === 'group' && old) ? items.sort(bySeeds) : items.sort((a, b) => b.date.localeCompare(a.date))
       listBox.appendChild(h('<div class="res-list"></div>'))
-      listBox.firstChild.append(...items.map(row))
+      listBox.firstChild.append(...sorted.map(row))
       return
     }
     // 依集數分組：合集一組、每一集一組、抓不到集數的「其他」
@@ -957,14 +1097,15 @@ function showResults(body, keyword, followKey) {
     }
     const els = new Map()
     keys.forEach((k, i) => {
-      const list = groups.get(k).sort((a, b) => b.seeds - a.seeds || b.complete - a.complete || b.date.localeCompare(a.date))
+      const list = groups.get(k).sort(bySeeds)
       const best = list[0]
       const latest = list.reduce((m, it) => (it.date > m ? it.date : m), '')
       const title = k === 'batch' ? '合集 / 全集' : k === 'other' ? '其他（看不出集數）' : `第 ${String(k).padStart(2, '0')} 集`
       const fresh = list.some(isNew)
-      const sec = h(`<section class="ep-group">
-        <button class="ep-head">${ic('down', 'chev')}<b>${title}</b>${fresh ? '<b class="new-dot">新</b>' : ''}
-          <span class="muted">${list.length} 個版本 · 最多 ${best.seeds} 人做種 · ${esc(latest.slice(0, 10))}</span></button>
+      const top = seedsOf(best)
+      const sec = h(`<section class="ep-group ${k === 'batch' && old ? 'recommend' : ''}">
+        <button class="ep-head">${ic('down', 'chev')}<b>${title}</b>${fresh ? '<b class="new-dot">新</b>' : ''}${k === 'batch' && old ? '<span class="rec-badge">老番推薦</span>' : ''}
+          <span class="muted">${list.length} 個版本 · 最多 <span class="${best.live ? 'live-n' : ''}">${top}</span> 人做種 · ${esc(latest.slice(0, 10))}</span>${best.live && top === 0 ? '<span class="seed-hint none">都沒人做種</span>' : ''}</button>
         <div class="ep-body"></div>
       </section>`)
       const bodyEl = sec.querySelector('.ep-body')
@@ -982,8 +1123,8 @@ function showResults(body, keyword, followKey) {
         const open = sec.classList.toggle('open')
         if (open && !bodyEl.childElementCount) fill(false)
       }
-      // 預設打開最前面的兩組（最新的集數 / 合集）
-      if (i < 2 || fresh) {
+      // 預設打開最前面的兩組（合集 / 最新的集數）；老番只打開合集
+      if ((old && groups.has('batch') ? i < 1 : i < 2) || fresh) {
         sec.classList.add('open')
         fill(false)
       }
@@ -1016,11 +1157,13 @@ function pageSearch(q) {
   const sugg = h('<div class="suggest"></div>')
   view.append(box, sugg)
   const sort = Number(q.sort) || 0
+  const src = q.src === 'nyaa' ? 'nyaa' : 'dmhy'
   const order = q.order || 'date-desc'
   const submit = (patch = {}) => {
-    const n = { k: input.value.trim(), sort, order, ...patch }
+    const n = { k: input.value.trim(), sort, order, src, ...patch }
     if (!n.k) return input.focus()
     const p = new URLSearchParams({ k: n.k })
+    if (n.src === 'nyaa') p.set('src', 'nyaa')
     if (n.sort) p.set('sort', n.sort)
     if (n.order !== 'date-desc') p.set('order', n.order)
     const hist = [n.k, ...window.store.get('searches', []).filter((x) => x !== n.k)].slice(0, 20)
@@ -1081,8 +1224,11 @@ function pageSearch(q) {
     return
   }
   const filters = h('<div class="filters"></div>')
+  filters.appendChild(chips('來源', [['dmhy', '動漫花園'], ['nyaa', 'nyaa.si（老番多）']], src, (v) => submit({ src: v, order: 'date-desc' })))
   filters.appendChild(chips('類別', SORTS.map((s) => [s.id, s.name]), sort, (v) => submit({ sort: v })))
-  filters.appendChild(chips('排序', [['date-desc', '最新'], ['date-asc', '最舊'], ['rel', '相關度']], order, (v) => submit({ order: v })))
+  const orders = src === 'nyaa' ? [['date-desc', '最新'], ['date-asc', '最舊'], ['seeders', '做種多']] : [['date-desc', '最新'], ['date-asc', '最舊'], ['rel', '相關度']]
+  filters.appendChild(chips('排序', orders, order, (v) => submit({ order: v })))
+  if (src === 'nyaa') filters.appendChild(h('<div class="muted src-tip">nyaa.si 搜尋不會自動對應簡繁，中文名找不到時試試日文或英文名稱</div>'))
   view.appendChild(filters)
   const followKey = 'kw:' + q.k
   const fb = h(`<div class="search-actions"><button class="follow-btn ${isFollowed(followKey) ? 'is-on' : ''}">${ic('heart')}<span>${isFollowed(followKey) ? '已追蹤這個關鍵字' : '追蹤這個關鍵字'}</span></button></div>`)
@@ -1091,8 +1237,8 @@ function pageSearch(q) {
     fb.firstElementChild.classList.toggle('is-on', on)
     fb.querySelector('span').textContent = on ? '已追蹤這個關鍵字' : '追蹤這個關鍵字'
   }
-  view.appendChild(fb)
-  feed(view, { keyword: q.k, sort, order }, { empty: '找不到符合的資源' })
+  if (src !== 'nyaa') view.appendChild(fb) // 追蹤只看動漫花園的新資源
+  feed(view, { keyword: q.k, sort, order }, { empty: '找不到符合的資源', fetch: src === 'nyaa' ? window.site.fetchNyaa : null })
 }
 
 // ================= 追番 =================
@@ -1406,6 +1552,8 @@ function pageSettings() {
   const nets = h(`<section><h2>連線與安全</h2><div class="settings">
     <div class="set-row"><div><b>BT 連線埠</b><div class="muted net-port">讀取中…</div></div><input type="number" min="1024" max="65000" class="num port-in"><button class="small port-apply">重新啟動套用</button></div>
     <div class="set-row"><div><b>公開 tracker 清單</b><div class="muted trk-info">讀取中…</div></div><div class="set-ctl"><button class="small trk-refresh">${ic('refresh')}立即更新</button></div></div>
+    <label class="set-row"><div><b>查詢實際做種人數</b><div class="muted">網站的做種數只算它自己的 tracker，常常是 0。開啟後向公開 tracker 查現在實際有幾個人（綠色數字），挑做種多的版本下載比較快</div></div><input type="checkbox" class="toggle live-tg"></label>
+    <label class="set-row"><div><b>作品頁同時搜尋 nyaa.si</b><div class="muted">國際最大的動畫 BT 站，老番、BD 合集比動漫花園多很多；同一個種子不管從哪個網站拿，連到的都是同一群人</div></div><input type="checkbox" class="toggle nyaa-tg"></label>
     <label class="set-row"><div><b>下載完成後用 Windows Defender 掃描</b><div class="muted">發現病毒時 Defender 會自動隔離，並在下載清單顯示紅色警告</div></div><input type="checkbox" class="toggle scan-tg"></label>
     <div class="set-row"><div><b>關於安全</b><div class="muted">選檔時執行檔（.exe、.scr、.bat…）預設不勾選並標紅色；「開啟檔案」不會直接執行程式。BT 下載時，同一個種子裡的人看得到你的 IP。</div></div></div>
   </div></section>`)
@@ -1436,6 +1584,11 @@ function pageSettings() {
   const scanTg = nets.querySelector('.scan-tg')
   scanTg.checked = s.scan !== false
   scanTg.onchange = () => window.store.setSettings({ scan: scanTg.checked })
+  for (const [cls, key] of [['live-tg', 'liveSeeds'], ['nyaa-tg', 'nyaa']]) {
+    const tg = nets.querySelector('.' + cls)
+    tg.checked = s[key] !== false
+    tg.onchange = () => window.store.setSettings({ [key]: tg.checked })
+  }
   view.appendChild(nets)
 
   // 播放
