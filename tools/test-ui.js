@@ -137,6 +137,113 @@ app.whenReady().then(async () => {
     }
 
     // 作品頁依集數分組
+    // 舊番常見的 H.264 10bit（Hi10P）到底能不能在內建播放器播
+    if (only === 'hi10') {
+      await js('window.store.setSettings({ streamKeep: "delete" })')
+      for (const kw of ['Hi10P BD 1080p FLAC', 'Hi10P 720p']) {
+        const r = await js(`window.site.fetchNyaa({ keyword: ${JSON.stringify(kw)}, order: 'seeders' }).then((r) => r.items.filter((it) => !/HEVC|x265|AV1/i.test(it.title)).slice(0, 3).map((it) => ({ title: it.title, seeds: it.seeds, url: it.torrentUrl, magnet: it.magnet })))`)
+        log('candidates', kw, JSON.stringify(r.map((x) => x.seeds + ' ' + x.title.slice(0, 80))))
+        const it = r[0]
+        if (!it) continue
+        await js(`(async () => { const it = ${JSON.stringify({ ...it, torrentUrl: it.url, source: 'nyaa', path: '' })}; const info = await resolveQuick(it); const i = fileForEpisode(info.files, 1) ?? fileForEpisode(info.files, null); window.__t = info.files[i].path; startStream(it, info, i) })()`)
+        await waitFor(wc, 'location.hash.startsWith("#/play")', 60000)
+        const ok = await waitFor(wc, '(() => { const v = document.querySelector("video"); return (v && v.currentTime > 2) || document.querySelector(".unsupported.show") || (v && v.readyState >= 1 && v.videoWidth === 0 && v.currentTime > 1) })()', 150000)
+        await sleep(2000)
+        log('hi10 result', ok, await js('window.__t'), '| fmt', await js('document.querySelector(".play-fmt")?.textContent'), '| video', await js('(() => { const v = document.querySelector("video"); return JSON.stringify({ t: +v.currentTime.toFixed(1), w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, err: v.error?.code }) })()'), '| unsupported', await js('document.querySelector(".unsupported.show")?.textContent || ""'))
+        await shot(win, 'hi10-' + kw.split(' ')[1])
+        await go('#/home')
+        await sleep(1500)
+      }
+      const ids = await js('window.hana.dl.list().then((l) => l.map((j) => j.id))')
+      for (const id of ids) await js(`window.hana.dl.remove(${JSON.stringify(id)}, true)`)
+    }
+
+    // 看番：選集播放、自動挑版本、合集裡的單集、下一集、搜作品
+    if (only === 'watch') {
+      await js('window.store.setSettings({ streamKeep: "delete" })')
+      log('canPlay', JSON.stringify(await js(`(() => { const v = document.createElement('video'); const r = {}; for (const m of ['video/mp4; codecs="avc1.640028"', 'video/mp4; codecs="avc1.6E0028"', 'video/mp4; codecs="hvc1.1.4.L120.B0"', 'video/mp4; codecs="hvc1.2.4.L120.B0"', 'video/mp4; codecs="av01.0.08M.08"', 'video/mp4; codecs="av01.0.08M.10"', 'audio/flac', 'audio/webm; codecs="opus"', 'audio/mp4; codecs="ac-3"', 'audio/mp4; codecs="ec-3"', 'audio/mp4; codecs="dtsc"', 'audio/mpeg']) r[m.replace(/^\\w+\\/\\w+; codecs=/, '')] = v.canPlayType(m); r.audioTracksApi = 'audioTracks' in v; return r })()`)))
+      const files = (names) => JSON.stringify(names.map((p) => ({ path: p, length: 1e8 })))
+      const cases = [
+        [['[VCB-Studio] Suzumiya Haruhi/[VCB-Studio] Suzumiya Haruhi [01][Ma10p_1080p][x265_flac].mkv', '[VCB-Studio] Suzumiya Haruhi/[VCB-Studio] Suzumiya Haruhi [02][Ma10p_1080p][x265_flac].mkv', '[VCB-Studio] Suzumiya Haruhi/SPs/[VCB-Studio] Suzumiya Haruhi [NCOP][Ma10p_1080p][x265_flac].mkv', '[VCB-Studio] Suzumiya Haruhi/CDs/a.flac'], 2],
+        [['Cowboy Bebop/Cowboy Bebop - 01 [BD 1080p].mkv', 'Cowboy Bebop/Cowboy Bebop - 02 [BD 1080p].mkv', 'Cowboy Bebop/Extras/Cowboy Bebop - NCOP.mkv'], 1],
+        [['Show/Show.S01E05.1080p.mkv', 'Show/Show.S01E06.1080p.mkv'], 6],
+        [['x/01.mkv', 'x/02.mkv', 'x/03.mkv'], 3],
+        [['x/a.mkv', 'x/b.mkv', 'x/c.mkv'], 2],
+        [['[ANi] X - 05 [1080P].mp4'], 5],
+        [['Haruhi/Haruhi 05 BD 1080p x264.mkv', 'Haruhi/Haruhi 06 BD 1080p x264.mkv'], 6],
+        [['Bebop/Cowboy Bebop - 1x01 - Asteroid Blues - 1080p.mkv', 'Bebop/Cowboy Bebop - 1x12 - Jupiter Jazz (part 1) - 1080p.mkv', 'Bebop/Cowboy Bebop - 1920x1080 sample.mkv'], 1],
+        [['Haruhi/ONA/Haruhi-chan - Episode 03.mkv', 'Haruhi/Season 1/Haruhi - Episode 03.mkv', 'Haruhi/Season 2/Haruhi - Episode 03.mkv', 'Haruhi/Movie/Haruhi Movie.mkv'], 3],
+      ]
+      for (const [names, ep] of cases) log('fileForEpisode', ep, '→', await js(`(() => { const f = ${files(names)}; const i = fileForEpisode(f, ${ep}); return i == null ? 'null' : f[i].path.split('/').pop() })()`))
+      log('looksAvc10', JSON.stringify(await js(`['[philosophy-raws][凉宫春日的忧郁(2006)][TV 01-14+SP][1080p 10bit]', '[VCB-Studio] X 10-bit 1080p HEVC BDRip', '[Doki] X (1920x1080 Hi10P BD FLAC)', '[YakuboEncodes] X [BD 1080p 10bit][x265 HEVC]'].map(looksAvc10)`)))
+
+      const waitPlay = async (label) => {
+        const t0 = Date.now()
+        const onPlay = await waitFor(wc, 'location.hash.startsWith("#/play")', 120000)
+        const playing = onPlay && (await waitFor(wc, '(() => { const v = document.querySelector("video"); return (v && v.currentTime > 2) || document.querySelector(".unsupported.show") })()', 150000))
+        log(label, 'play page', onPlay, 'playing', playing, ((Date.now() - t0) / 1000).toFixed(0) + 's')
+        log('  pick log', await js('JSON.stringify([...document.querySelectorAll(".pick-line")].map((e) => e.textContent.replace(/\\s+/g, " ").trim().slice(0, 90)))'))
+        log('  heading', await js('document.querySelector(".player-title h1")?.textContent'), '| file', await js('document.querySelector(".player-title .file-name")?.textContent || ""'))
+        log('  fmt', await js('document.querySelector(".play-fmt")?.textContent'), '| hint', await js('document.querySelector(".play-hint")?.textContent'), '| unsupported', await js('document.querySelector(".unsupported.show")?.textContent || ""'))
+        log('  video', await js('(() => { const v = document.querySelector("video"); return v ? JSON.stringify({ t: +v.currentTime.toFixed(1), w: v.videoWidth, audio: v.webkitAudioDecodedByteCount, at: v.audioTracks ? [...v.audioTracks].map((a) => a.language + ":" + a.enabled).join(",") : "n/a", subs: [...v.textTracks].map((t) => t.label + ":" + t.mode).join(",") }) : "none" })()'))
+        log('  next', await js('document.querySelector(".p-next")?.style.display === "none" ? "hidden" : document.querySelector(".p-next")?.textContent'), '| hash', await js('location.hash'))
+      }
+
+      // 1. 新番：時間表第一部 → 繼續看 / 從第 1 集開始
+      await go('#/week')
+      await waitFor(wc, 'document.querySelectorAll(".grid .card").length > 3', 60000)
+      await js('document.querySelector(".grid .card").click()')
+      await waitFor(wc, '!!document.querySelector(".watch-box .ep-btn")', 120000)
+      log('new anime', await js('document.querySelector(".detail-head h1").textContent'), '| eps', await js('[...document.querySelectorAll(".ep-btn")].map((b) => b.querySelector("b").textContent).join(" ")'), '| continue', await js('document.querySelector(".wb-continue")?.textContent'))
+      await shot(win, 'watch-1-anime')
+      // 最新一集（做種最多）
+      await js('[...document.querySelectorAll(".ep-btn")].pop().click()')
+      await waitPlay('new latest ep')
+      await shot(win, 'watch-2-play-new')
+
+      // 2. 老番：涼宮春日（只有合集比較健康）→ 第 3 集
+      await go('#/anime?' + new URLSearchParams({ id: 485, name: '凉宫春日的忧郁', jp: '涼宮ハルヒの憂鬱', from: 'browse' }))
+      await waitFor(wc, '!!document.querySelector(".watch-box .ep-btn")', 120000)
+      log('old anime eps', await js('[...document.querySelectorAll(".ep-btn")].map((b) => b.querySelector("b").textContent).join(" ")'))
+      await js('[...document.querySelectorAll(".ep-btn")].find((b) => b.querySelector("b").textContent === "03").click()')
+      await sleep(1500)
+      await shot(win, 'watch-3-autopick')
+      await waitPlay('old ep 3')
+      await shot(win, 'watch-4-play-old')
+      const job = await js('new URLSearchParams(location.hash.split("?")[1]).get("id")')
+      // 下一集：同一個合集直接切
+      if (await js('document.querySelector(".p-next")?.style.display !== "none"')) {
+        await js('document.querySelector(".p-next").click()')
+        await sleep(1500)
+        await waitPlay('old next ep')
+        log('  same job', job === (await js('new URLSearchParams(location.hash.split("?")[1]).get("id")')))
+      }
+
+      // 3. 搜尋作品 → 星際牛仔（1998）→ 第 1 集
+      await go('#/search?k=' + encodeURIComponent('星际牛仔'))
+      await waitFor(wc, '!!document.querySelector(".works-row .card")', 30000)
+      log('works', await js('[...document.querySelectorAll(".works-row .card .name")].slice(0, 5).map((e) => e.textContent).join(" | ")'))
+      await shot(win, 'watch-5-search-works')
+      await js('document.querySelector(".works-row .card").click()')
+      await waitFor(wc, '!!document.querySelector(".watch-box .ep-btn")', 120000)
+      log('bebop', await js('document.querySelector(".detail-head h1").textContent'), '| eps', await js('document.querySelectorAll(".ep-btn").length'), '| sources', await js('[...document.querySelectorAll(".local-filters .chips")].find((c) => c.querySelector(".label").textContent === "來源")?.textContent || ""'))
+      await js('document.querySelector(".ep-btn").click()')
+      await sleep(6000)
+      log('  bebop picks', await js('JSON.stringify([...document.querySelectorAll(".pick-line")].map((e) => e.className + " " + e.textContent.replace(/\\s+/g, " ").trim().slice(0, 100)))'))
+      await waitPlay('bebop ep 1')
+      await shot(win, 'watch-6-play-bebop')
+
+      // 4. 首頁繼續觀看
+      await go('#/home')
+      await waitFor(wc, '!!document.querySelector(".cw-card")', 15000)
+      log('continue cards', await js('[...document.querySelectorAll(".cw-card .cw-name")].map((e) => e.textContent).join(" | ")'))
+      log('animeWatch', await js('JSON.stringify(Object.values(window.store.get("animeWatch", {})).map((w) => [w.name, w.ep, w.team, w.seen]))'))
+      const ids = await js('window.hana.dl.list().then((l) => l.map((j) => j.id))')
+      for (const id of ids) await js(`window.hana.dl.remove(${JSON.stringify(id)}, true)`)
+      await sleep(1500)
+      log('files left', JSON.stringify(fs.existsSync(path.join(out, 'downloads')) ? fs.readdirSync(path.join(out, 'downloads')) : []))
+    }
+
     // 老番加速：實際做種數（tracker scrape）、nyaa.si、老番模式
     if (only === 'old') {
       const samples = [

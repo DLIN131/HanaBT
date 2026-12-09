@@ -298,6 +298,33 @@ async function fetchSubject(id) {
   return out
 }
 
+/** 作品的集數清單（正片）：[{ n, name, air }]，快取 1 小時 */
+const epCache = new Map()
+async function fetchEpisodes(id) {
+  const hit = epCache.get(id)
+  if (hit && Date.now() - hit.at < 3600e3) return hit.list
+  const r = JSON.parse(await window.hana.get(`https://api.bgm.tv/v0/episodes?subject_id=${Number(id)}&type=0&limit=200`))
+  const list = (r.data || [])
+    .map((e) => ({ n: Number(e.ep) || Number(e.sort) || 0, sort: Number(e.sort) || 0, name: e.name_cn || e.name || '', air: e.airdate || '' }))
+    .filter((e) => e.n > 0)
+  epCache.set(id, { at: Date.now(), list })
+  return list
+}
+
+/** 用名稱找作品（bangumi，只找動畫、不含成人內容） */
+async function searchWorks(keyword) {
+  const r = await window.hana.bgmSearch(keyword)
+  return (r.data || []).map((x) => ({
+    id: x.id,
+    name: x.name_cn || x.name,
+    jp: x.name,
+    cover: (x.images?.common || x.images?.large || '').replace(/^http:/, 'https:'),
+    score: x.rating?.score || 0,
+    date: x.date || '',
+    sub: [x.date ? x.date.slice(0, 4) : '', { TV: 'TV', 剧场版: '劇場版', OVA: 'OVA', WEB: 'WEB' }[x.platform] || x.platform || ''].filter(Boolean).join(' · '),
+  }))
+}
+
 // ================= nyaa.si（國際最大的動畫 BT 站，老番資源多、做種數準） =================
 const NYAA = 'https://nyaa.si'
 // 動漫花園分類 → nyaa 分類
@@ -371,5 +398,5 @@ async function fetchNyaa(q) {
   return parseNyaa(await window.hana.get(nyaaUrl(q)))
 }
 
-window.site = { SITE, NYAA, SORTS, SORT_INFO, POPULAR_TEAMS, listUrl, fetchList, fetchDetail, fetchTeams, fetchCalendar, fetchSubjects, fetchSubject, fetchNyaa, nyaaQuery, nyaaUrl, parseNyaa, parseList, parseDetail, torrentUrlFor }
+window.site = { SITE, NYAA, SORTS, SORT_INFO, POPULAR_TEAMS, listUrl, fetchList, fetchDetail, fetchTeams, fetchCalendar, fetchSubjects, fetchSubject, fetchEpisodes, searchWorks, fetchNyaa, nyaaQuery, nyaaUrl, parseNyaa, parseList, parseDetail, torrentUrlFor }
 })()

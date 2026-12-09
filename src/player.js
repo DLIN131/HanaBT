@@ -69,7 +69,17 @@ function chooseEpisode(it, info) {
   }
 }
 
-async function startStream(it, info, index) {
+/** 播放頁網址；anime / ep 是從作品頁選集來的（下一集、看到哪要用） */
+function playHash(id, index, ctx) {
+  const p = new URLSearchParams({ id, f: index })
+  if (ctx?.anime) {
+    p.set('a', ctx.anime)
+    p.set('ep', ctx.ep == null ? '' : String(ctx.ep))
+  }
+  return '#/play?' + p
+}
+
+async function startStream(it, info, index, ctx) {
   // 從下載任務叫出來的選集：任務已經在了，直接播
   if (info._job) return go(`#/play?id=${encodeURIComponent(info._job)}&f=${index}`)
   try {
@@ -82,7 +92,7 @@ async function startStream(it, info, index) {
       topic: it.path || '',
       dir: window.store.settings().downloadDir,
     })
-    go(`#/play?id=${encodeURIComponent(r.id)}&f=${index}`)
+    go(playHash(r.id, index, ctx))
   } catch (e) {
     toast('沒辦法開始播放：' + errMsg(e))
   }
@@ -228,7 +238,9 @@ function embeddedSubs(video, jobId, index, onTracks) {
   }
   const setup = (list) => {
     if (tracks.size || !list || !list.length || !video.isConnected) return
-    const ranked = list.map((t) => ({ t, l: label(t) })).sort((a, b) => b.l[2] - a.l[2])
+    // 中文優先；「Signs」「Songs」這種只有招牌 / 歌詞的字幕軌排後面
+    const rank = (t, l) => l[2] - (/sign|song|forced|karaoke|歌詞|歌词|招牌/i.test(t.name || '') ? 3 : 0)
+    const ranked = list.map((t) => ({ t, l: label(t) })).sort((a, b) => rank(b.t, b.l) - rank(a.t, a.l))
     ranked.forEach(({ t, l }, i) => {
       const tt = video.addTextTrack('subtitles', l[0], l[1])
       tt.mode = i === 0 ? 'showing' : 'hidden'
@@ -271,18 +283,27 @@ async function pagePlay(q) {
   }
   const name = baseName(st.name)
   const playable = PLAYABLE_RE.test(st.name)
+  // 從作品頁選集來的：知道是哪部作品第幾集
+  const animeKey = q.a || ''
+  const epNum = animeKey && q.ep !== undefined && q.ep !== '' ? Number(q.ep) : null
+  const aw = animeKey ? animeWatch(animeKey) : null
+  const heading = aw ? `${aw.name}${epNum != null ? ` 第 ${epNum} 集` : ''}` : name
   const page = h(`<div class="player-page">
     <div class="player-main">
       <div class="video-wrap">
         <video controls autoplay preload="auto"></video>
         <div class="buffering"><div class="spinner"></div><span class="buf-text">準備中…</span><button class="small buf-alt" style="display:none">太慢了？找同一集的其他版本</button></div>
         <div class="unsupported"></div>
+        <div class="next-overlay"></div>
       </div>
       <div class="dlbar" title="已下載的部分"><i></i></div>
-      <div class="player-title"><h1 title="${esc(name)}">${esc(name)}</h1></div>
+      <div class="player-title"><h1 title="${esc(name)}">${esc(heading)}</h1>${aw ? `<div class="muted file-name">${esc(name)}</div>` : ''}</div>
       <div class="play-info muted"></div>
+      <div class="play-fmt muted"></div>
       <div class="play-hint muted"></div>
       <div class="actions">
+        <button class="primary p-next" style="display:none">${ic('play')}下一集</button>
+        ${aw?.bgm ? `<button class="p-anime">${ic('tv')}選集</button>` : ''}
         <button class="ext-player">${ic('open')}用外部播放器</button>
         <button class="p-folder">${ic('folder')}開啟資料夾</button>
         ${st.topic ? `<button class="p-topic">${ic('link')}資源頁面</button>` : ''}
@@ -302,7 +323,10 @@ async function pagePlay(q) {
   const hint = page.querySelector('.play-hint')
   const dlbar = page.querySelector('.dlbar i')
   const keepBtn = page.querySelector('.p-keep')
-  page.querySelector('.buf-alt').onclick = () => findAlternatives(st.title || st.name, st.topic)
+  const openedAt = Date.now()
+  const stuckFor = () => (video.currentTime ? 0 : (Date.now() - openedAt) / 1000)
+  const inEpisode = () => !!animeKey && watchSession?.ctx.key === animeKey && watchSession.ep === epNum
+  page.querySelector('.buf-alt').onclick = () => (inEpisode() ? incompatible('換一個版本') : findAlternatives(st.title || st.name, st.topic))
   video.volume = window.store.get('volume', 1)
 
   // 集數清單（同一個種子裡的其他影片）
@@ -315,8 +339,8 @@ async function pagePlay(q) {
       const w = watchOf(st.infoHash, e.i)
       const b = h(`<button class="ep-row ${e.i === index ? 'on' : ''}" title="${esc(e.path)}"><span class="ep-name">${esc(baseName(e.path))}</span>${w && w.d ? `<i class="ep-prog"><b style="width:${Math.min(100, (w.t / w.d) * 100).toFixed(0)}%"></b></i>` : ''}</button>`)
       b.onclick = () => {
-    e.i !== index && location.replace(`#/play?id=${encodeURIComponent(id)}&f=${e.i}`)
-  }
+        if (e.i !== index) location.replace(playHash(id, e.i, animeKey ? { anime: animeKey, ep: fileEp(e.path) ?? epNum } : null))
+      }
       box.appendChild(b)
     }
     setTimeout(() => box.querySelector('.on')?.scrollIntoView({ block: 'center' }), 50)
@@ -339,16 +363,78 @@ async function pagePlay(q) {
     toast('會繼續在背景下載完，可以在「下載」看進度')
   }
 
-  if (!playable) {
-    unsup.innerHTML = `<div><b>內建播放器不支援 ${esc(name.split('.').pop().toUpperCase())} 格式</b><p>可以用外部播放器邊下邊看（PotPlayer、mpv、VLC）。</p></div>`
+  // 內建播放器播不了：從作品頁選集來的就自動換一個版本，不然顯示說明（外部播放器 / 換版本）
+  let discard = false // 這個任務沒用了：離開時直接刪掉，不問要不要保留
+  let switching = false
+  const showUnsupported = (title, detail) => {
+    unsup.innerHTML = `<div><b>${esc(title)}</b><p>${esc(detail || '可以用外部播放器（PotPlayer、mpv、VLC）邊下邊看，或換一個版本。')}</p><div class="unsup-actions"></div></div>`
+    const acts = unsup.querySelector('.unsup-actions')
     const b = h(`<button class="primary">${ic('open')}用外部播放器</button>`)
     b.onclick = () => page.querySelector('.ext-player').click()
-    unsup.firstElementChild.appendChild(b)
+    const alt = h(`<button>${ic('refresh')}換其他版本</button>`)
+    alt.onclick = () => (watchSession?.ctx.key === animeKey && epNum === watchSession.ep ? ((discard = true), switchVersion('換版本')) : findAlternatives(st.title || st.name, st.topic))
+    acts.append(b, alt)
     unsup.classList.add('show')
     buf.classList.remove('show')
+  }
+  let probeOk = null // MKV 檔頭檢查的結果：true 能播 / false 不能播 / null 還不知道
+  const incompatible = (title) => {
+    if (switching || !page.isConnected) return
+    console.warn('[incompatible]', title, video.error?.code, video.videoWidth, video.currentTime)
+    if (animeKey && watchSession?.ctx.key === animeKey && watchSession.ep === epNum) {
+      switching = true
+      discard = true
+      video.pause()
+      bufText.textContent = title + '，換一個版本…'
+      buf.classList.add('show')
+      switchVersion(title).then((ok) => {
+        switching = false
+        if (!ok && page.isConnected) {
+          discard = false
+          showUnsupported(title)
+        }
+      })
+      return
+    }
+    showUnsupported(title)
+  }
+
+  if (!playable) {
+    showUnsupported(`內建播放器不支援 ${name.split('.').pop().toUpperCase()} 格式`)
   } else {
     video.src = url
     buf.classList.add('show')
+  }
+
+  // MKV：先看檔頭的影像 / 聲音格式，播不了就早點處理；多音軌選日語
+  const fmtEl = page.querySelector('.play-fmt')
+  const selectAudio = (i) => {
+    const apply = () => {
+      const at = video.audioTracks
+      if (!at || at.length <= i) return false
+      for (let k = 0; k < at.length; k++) at[k].enabled = k === i
+      return true
+    }
+    if (!apply()) video.addEventListener('loadedmetadata', apply, { once: true })
+  }
+  if (playable && /\.mkv$/i.test(st.name)) {
+    window.hana.stream
+      .probe(id, index)
+      .then(({ tracks }) => {
+        if (!tracks.length || !page.isConnected) return
+        const c = checkTracks(tracks)
+        const subs = tracks.filter((t) => t.kind === 'subtitle').length
+        fmtEl.textContent = `格式：${c.videoName}${c.audioNames ? ' · ' + c.audioNames : ''}${c.audioCount > 1 ? `（${c.audioCount} 個音軌）` : ''}${subs ? ` · ${subs} 個字幕軌` : ''}`
+        probeOk = c.videoOk && c.audioOk
+        if (!c.videoOk) return incompatible(`這個版本的影像是 ${c.videoName}，內建播放器不支援`)
+        if (!c.audioOk) return incompatible(`這個版本的聲音是 ${c.audioNames}，內建播放器不支援`)
+        if (c.audioCount > 1 || !c.defaultAudioOk) {
+          selectAudio(c.audioIndex)
+          const t = tracks.filter((x) => x.kind === 'audio')[c.audioIndex]
+          if (c.audioCount > 1) fmtEl.textContent += ` · 使用${/^(jpn|ja)/i.test(t.langIETF || t.lang) ? '日語' : t.name || t.lang}音軌`
+        }
+      })
+      .catch(() => {})
   }
   const unsubEmbedded = playable && /\.mkv$/i.test(st.name) ? embeddedSubs(video, id, index, (n) => (hint.textContent = `已讀到 ${n} 個內封字幕軌（影片右下角 ⋮ →「字幕」可以切換）。特效字幕只顯示文字。`)) : null
 
@@ -363,13 +449,13 @@ async function pagePlay(q) {
       toast(`從 ${fmtTime(saved.t)} 繼續播放`)
     } else if (lastTime) video.currentTime = lastTime
     resumed = true
-    if (!video.videoWidth) hint.textContent = '只有聲音沒有畫面：可能是 HEVC / 10bit 影片，這台電腦無法在程式內解碼，請改用外部播放器。'
   })
   let saveTimer = 0
   const saveProgress = () => {
     if (!video.duration || !isFinite(video.duration)) return
     const all = window.store.get('watch', {})
-    all[key] = { t: video.currentTime, d: video.duration, at: Date.now(), id, f: index, name, title: st.title }
+    all[key] = { t: video.currentTime, d: video.duration, at: Date.now(), id, f: index, name, title: st.title, anime: animeKey, animeName: aw?.name || '', ep: epNum }
+    if (animeKey && video.currentTime / video.duration > 0.85) markEpisodeSeen(animeKey, epNum)
     // 只留最近 300 筆
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at)
     for (const k of keys.slice(300)) delete all[k]
@@ -377,12 +463,74 @@ async function pagePlay(q) {
   }
   video.addEventListener('timeupdate', () => {
     if (video.currentTime > 0) lastTime = video.currentTime
+    // 播了一秒多還是沒有畫面：影像格式解不了（有聲音沒畫面）
+    if (video.currentTime > 1.5 && !video.videoWidth && probeOk !== true) incompatible('這個版本的影像格式內建播放器解不了（只有聲音沒有畫面）')
     if (Date.now() - saveTimer > 5000) {
       saveTimer = Date.now()
       saveProgress()
     }
   })
   video.addEventListener('volumechange', () => window.store.set('volume', video.volume))
+
+  // 下一集：同一個種子裡有就直接切；不然用作品的資源清單自動挑版本；都沒有就回作品頁自動播
+  const today = new Date().toISOString().slice(0, 10)
+  const nextTarget = () => {
+    if (!animeKey || epNum == null) return null
+    const n = epNum + 1
+    const same = fileForEpisode(st.files, n, false, { season: seasonOf(aw?.name) })
+    if (same != null && same !== index) return { n, same }
+    const s = watchSession
+    if (s && s.ctx.key === animeKey) {
+      const aired = (s.ctx.eps || []).some((e) => e.n === n && (!e.air || e.air <= today))
+      const has = s.ctx.items.some((it) => it.epKey === n) || (aired && s.ctx.items.some((it) => it.epKey === 'batch'))
+      return has ? { n, ctx: s.ctx } : null
+    }
+    return aw?.bgm ? { n, bgm: aw.bgm } : null
+  }
+  const goNext = (t) => {
+    if (!t) return
+    if (t.same != null) {
+      if (watchSession?.ctx.key === animeKey) watchSession.ep = t.n
+      saveAnimeWatch(animeKey, { ep: t.n })
+      return location.replace(playHash(id, t.same, { anime: animeKey, ep: t.n }))
+    }
+    if (t.ctx) return playEpisode(t.ctx, t.n)
+    go(`#/anime?${new URLSearchParams({ id: aw.bgm, name: aw.name, jp: aw.jp || '', cover: aw.cover || '', play: t.n })}`)
+  }
+  const nextBtn = page.querySelector('.p-next')
+  const nt = nextTarget()
+  if (nt) {
+    nextBtn.style.display = ''
+    nextBtn.innerHTML = `${ic('play')}下一集（第 ${nt.n} 集）`
+    nextBtn.onclick = () => goNext(nextTarget())
+  }
+  page.querySelector('.p-anime')?.addEventListener('click', () => go(`#/anime?${new URLSearchParams({ id: aw.bgm, name: aw.name, jp: aw.jp || '', cover: aw.cover || '' })}`))
+  // 播完：倒數 8 秒自動播下一集
+  const overlay = page.querySelector('.next-overlay')
+  let countdown = 0
+  video.addEventListener('ended', () => {
+    markEpisodeSeen(animeKey, epNum)
+    const t = nextTarget()
+    if (!t) return
+    let left = 8
+    overlay.innerHTML = `<div><b>下一集：第 ${t.n} 集</b><span class="nx-left">${left} 秒後自動播放</span><div class="nx-actions"><button class="primary nx-go">${ic('play')}立即播放</button><button class="nx-cancel">取消</button></div></div>`
+    overlay.classList.add('show')
+    overlay.querySelector('.nx-go').onclick = () => (clearInterval(countdown), goNext(t))
+    overlay.querySelector('.nx-cancel').onclick = () => (clearInterval(countdown), overlay.classList.remove('show'))
+    countdown = setInterval(() => {
+      left--
+      const el = overlay.querySelector('.nx-left')
+      if (el) el.textContent = `${left} 秒後自動播放`
+      if (left <= 0) {
+        clearInterval(countdown)
+        if (page.isConnected) goNext(t)
+      }
+    }, 1000)
+  })
+  video.addEventListener('play', () => {
+    clearInterval(countdown)
+    overlay.classList.remove('show')
+  })
   const showBuf = () => buf.classList.add('show')
   const hideBuf = () => buf.classList.remove('show')
   video.addEventListener('waiting', showBuf)
@@ -395,15 +543,8 @@ async function pagePlay(q) {
   let retries = 0
   video.addEventListener('error', () => {
     const code = video.error?.code
-    if ((code === 3 || code === 4) && !video.currentTime) {
-      unsup.innerHTML = `<div><b>內建播放器無法播放這個影片</b><p>可能是影像或聲音格式不支援（例如 HEVC、AC3、DTS）。用外部播放器可以邊下邊看。</p></div>`
-      const b = h(`<button class="primary">${ic('open')}用外部播放器</button>`)
-      b.onclick = () => page.querySelector('.ext-player').click()
-      unsup.firstElementChild.appendChild(b)
-      unsup.classList.add('show')
-      hideBuf()
-      return
-    }
+    // 還沒開始播就說格式不支援：檔頭檢查確定能播的（多半只是太慢、讀取逾時）就重試，試幾次都不行才算不支援
+    if ((code === 3 || code === 4) && !video.currentTime && probeOk !== true && (probeOk === false || retries >= 3)) return incompatible('內建播放器無法播放這個版本的格式')
     if (retries++ > 20 || !video.isConnected) return
     const t = lastTime
     setTimeout(() => {
@@ -436,7 +577,11 @@ async function pagePlay(q) {
     info.textContent = parts.join(' · ')
     bufText.textContent = s.state === 'meta' ? '取得種子資訊…' : pct >= 100 ? '載入中…' : `緩衝中… ↓ ${fmtSpeed(s.speed)} · ${s.peers} 個節點`
     keepBtn.style.display = s.stream && pct < 100 ? '' : 'none'
-    page.querySelector('.buf-alt').style.display = s.slow ? '' : 'none'
+    page.querySelector('.buf-alt').style.display = s.slow || stuckFor() > 20 ? '' : 'none'
+    // 從選集來的：開了 40 秒還播不起來、速度又很慢，自動換下一個版本
+    // 一個節點都連不到的 20 秒就換
+    const dead = stuckFor() > 20 && !s.peers
+    if (inEpisode() && !switching && !video.currentTime && (dead || stuckFor() > 40) && (s.speed || 0) < 60 * 1024 && s.state !== 'done') incompatible(dead ? '這個版本連不到任何做種的人' : '這個版本太慢了（幾乎沒人做種）')
   }
   tick()
   const timer = setInterval(tick, 1000)
@@ -460,6 +605,7 @@ async function pagePlay(q) {
 
   pageCleanup = (nextHash) => {
     clearInterval(timer)
+    clearInterval(countdown)
     unsubEmbedded?.()
     document.removeEventListener('keydown', onKey, true)
     saveProgress()
@@ -469,6 +615,8 @@ async function pagePlay(q) {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
     // 換同一個任務的其他集：不問
     if (nextHash.startsWith('#/play?') && new URLSearchParams(nextHash.split('?')[1]).get('id') === id) return
+    // 格式不支援而換掉的版本：沒用了，直接刪
+    if (discard && st.stream) return window.hana.dl.remove(id, true)
     if (st.stream) afterStream(id, st)
   }
 }
@@ -504,8 +652,9 @@ function continueWatching(container, jobs) {
     .slice(0, 12)
   if (!items.length) return false
   for (const w of items) {
-    const el = h(`<button class="cw-card"><span class="cw-name" title="${esc(w.name)}">${esc(w.name)}</span><span class="muted cw-sub">${fmtTime(w.t)} / ${fmtTime(w.d)}</span><i class="ep-prog"><b style="width:${Math.min(100, (w.t / w.d) * 100).toFixed(0)}%"></b></i></button>`)
-    el.onclick = () => go(`#/play?id=${encodeURIComponent(w.id)}&f=${w.f}`)
+    const label = w.animeName ? `${w.animeName}${w.ep != null ? ` 第 ${w.ep} 集` : ''}` : w.name
+    const el = h(`<button class="cw-card"><span class="cw-name" title="${esc(w.name)}">${esc(label)}</span><span class="muted cw-sub">${fmtTime(w.t)} / ${fmtTime(w.d)}</span><i class="ep-prog"><b style="width:${Math.min(100, (w.t / w.d) * 100).toFixed(0)}%"></b></i></button>`)
+    el.onclick = () => go(playHash(w.id, w.f, w.anime ? { anime: w.anime, ep: w.ep } : null))
     container.appendChild(el)
   }
   return true

@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('hana', {
   get: (url) => ipcRenderer.invoke('site:get', url),
   resolve: (src) => ipcRenderer.invoke('site:resolve', src),
+  bgmSearch: (keyword) => ipcRenderer.invoke('bgm:search', keyword),
   load: () => ipcRenderer.sendSync('store:load'),
   set: (key, value) => ipcRenderer.invoke('store:set', key, value),
   pickDir: (current) => ipcRenderer.invoke('dialog:dir', current),
@@ -24,6 +25,7 @@ contextBridge.exposeInMainWorld('hana', {
     url: (id, index) => ipcRenderer.invoke('stream:url', id, index),
     status: (id, index) => ipcRenderer.invoke('stream:status', id, index),
     keep: (id) => ipcRenderer.invoke('stream:keep', id),
+    probe: (id, index) => ipcRenderer.invoke('stream:probe', id, index),
     subs: (id, index) => ipcRenderer.invoke('stream:subs', id, index),
     onSub: (fn) => {
       const listener = (_e, p) => fn(p)

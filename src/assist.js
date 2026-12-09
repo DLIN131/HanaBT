@@ -111,22 +111,24 @@ function mergeByHash(items) {
 /** 從資源標題猜作品名和集數，例如「[ANi] Magical Explorer / 魔法★探險家 - 09 [1080P]…」→ 魔法★探險家、9 */
 function episodeInfo(title) {
   const t = String(title || '')
+  // 集數最多 4 位數（航海王、柯南早就超過 1000 集）；1900～2099 當成年份跳過
   const pats = [
-    /\bS\d{1,2}E(\d{1,3})\b/i,
-    /\s[-–]\s*(\d{1,3})(?:\.5)?(?:v\d)?(?=\s|\[|【|\(|（|$)/,
-    /第\s*(\d{1,3})\s*[話话集回]/,
-    /\[(\d{1,3})(?:v\d)?(?:\s*END)?\]/i,
-    /【(\d{1,3})(?:v\d)?】/,
-    /\bEP?\.?\s?(\d{1,3})\b/i,
+    /\bS\d{1,2}E(\d{1,4})\b/gi,
+    /\s[-–]\s*(\d{1,4})(?:\.5)?(?:v\d)?(?=\s|\[|【|\(|（|$)/g,
+    /第\s*(\d{1,4})\s*[話话集回]/g,
+    /\[(\d{1,4})(?:v\d)?(?:\s*END)?\]/gi,
+    /【(\d{1,4})(?:v\d)?】/g,
+    /\bEP?\.?\s?(\d{1,4})\b/gi,
   ]
   let ep = null
   let at = -1
-  for (const re of pats) {
-    const m = re.exec(t)
-    if (m) {
-      ep = Number(m[1])
+  search: for (const re of pats) {
+    for (const m of t.matchAll(re)) {
+      const n = Number(m[1])
+      if (m[1].length === 4 && n >= 1900 && n < 2100) continue
+      ep = n
       at = m.index
-      break
+      break search
     }
   }
   let head = at > 0 ? t.slice(0, at) : t

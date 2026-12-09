@@ -7,6 +7,10 @@ const stream = require('./lib/stream')
 const player = require('./lib/player')
 const { isDangerous } = require('./lib/safety')
 const { scrape } = require('./lib/scrape')
+const { probe } = require('./lib/probe')
+
+// 讓頁面可以切換 MKV 的音軌（雙語版預設常是英語配音，要改成日語）
+app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks')
 
 // 紀錄放在程式自己的資料夾（data/），方便整包備份；開發時放專案資料夾。
 // HANABT_DATA 可以指定別的位置（測試用，避免碰到正式資料）。
@@ -155,6 +159,16 @@ function send(ch, ...args) {
 function setupIpc() {
   ipcMain.handle('site:get', (_e, url) => get(url))
   ipcMain.handle('site:resolve', (_e, src) => resolveTorrent(src))
+  // bangumi 搜尋作品（v0 是 POST，只開放這一個用途）
+  ipcMain.handle('bgm:search', async (_e, keyword) => {
+    const res = await net.fetch('https://api.bgm.tv/v0/search/subjects?limit=24', {
+      method: 'POST',
+      headers: { 'User-Agent': `HanaBT/${app.getVersion()} (https://github.com/DLIN131/HanaBT)`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ keyword: String(keyword || '').slice(0, 100), sort: 'match', filter: { type: [2], nsfw: false } }),
+    })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    return res.json()
+  })
 
   ipcMain.on('store:load', (e) => {
     e.returnValue = store
@@ -212,6 +226,11 @@ function setupIpc() {
   })
   ipcMain.handle('stream:status', (_e, id, index) => manager.fileStatus(id, index))
   ipcMain.handle('stream:keep', (_e, id) => manager.keep(id))
+  // 播放前看影片格式（MKV 檔頭的軌道資訊）
+  ipcMain.handle('stream:probe', async (_e, id, index) => {
+    const src = await manager.streamFile(id, index)
+    return probe(src, src.name)
+  })
   // MKV 內封字幕：已經抓到的先回傳，之後的用 stream:sub 事件推
   ipcMain.handle('stream:subs', (_e, id, index) => {
     const j = manager.get(id)

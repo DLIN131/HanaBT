@@ -857,7 +857,7 @@ async function pageAnime(q) {
   }
   const subj = await Promise.race([subjP, new Promise((r) => setTimeout(() => r(null), 5000))])
   if (id !== renderId) return
-  extra = { jp: q.jp || subj?.name || '', aliases: subj?.aliases || [], old: isOldWork(subj?.date || q.date) }
+  extra = { jp: q.jp || subj?.name || '', aliases: subj?.aliases || [], old: isOldWork(subj?.date || q.date), bgm: q.id, name: q.name, cover: q.cover || '', play: q.play }
   if (extra.old) head.querySelector('h1').insertAdjacentHTML('beforeend', ` <span class="old-badge" title="播出超過一年">老番 · ${esc((subj?.date || q.date || '').slice(0, 4))}</span>`)
   showResults(body, keyword, key, extra)
 }
@@ -903,6 +903,26 @@ function showResults(body, keyword, followKey, extra = {}) {
   const old = !!extra.old
   const useNyaa = window.store.settings().nyaa !== false
   const state = { src: '', team: '', res: '', lang: '', pack: '' }
+  // 選集播放（從作品頁來的才有）
+  const ctx = extra.bgm ? { key: followKey, bgm: extra.bgm, name: extra.name, jp: extra.jp, cover: extra.cover, items: [], eps: [] } : null
+  const epBox = ctx
+    ? episodeBox(ctx, (ep) => {
+        // 手動選版本：打開那一集（或合集）的版本清單
+        if (viewOpt.mode !== 'group') setView({ mode: 'group' })
+        openGroup(ep != null && els_has(ep) ? ep : 'batch', true)
+      })
+    : null
+  if (epBox) {
+    body.appendChild(epBox.el)
+    window.site
+      .fetchEpisodes(ctx.bgm)
+      .then((eps) => {
+        ctx.eps = eps
+        epBox.update()
+      })
+      .catch(() => {})
+  }
+  let autoPlay = extra.play !== undefined && extra.play !== '' ? Number(extra.play) : null
   if (old)
     body.appendChild(
       h(`<div class="old-tip">${ic('refresh')}<div><b>老番模式</b>：這部播出超過一年，很多單集種子已經沒人做了。${useNyaa ? '已經同時搜尋 nyaa.si 和日文 / 英文名稱，' : '已經加搜日文名稱，'}做種數是向公開 tracker 查到的<b>實際人數</b>。<b>建議下載合集</b>，做種的人通常最多。</div></div>`),
@@ -1035,6 +1055,16 @@ function showResults(body, keyword, followKey, extra = {}) {
       if (!body.isConnected) return
       drawBar()
       draw()
+      if (ctx) {
+        ctx.items = all
+        epBox.update()
+        // 從播放頁的「下一集」回來：自動播那一集
+        if (autoPlay != null) {
+          const ep = autoPlay
+          autoPlay = null
+          epBox.play(ep)
+        }
+      }
     } catch (e) {
       foot.replaceChildren(errorBox(errMsg(e), () => loadMore(pages)))
       loading_ = false
@@ -1138,8 +1168,10 @@ function showResults(body, keyword, followKey, extra = {}) {
       if (scroll) sec.scrollIntoView({ block: 'start', behavior: 'smooth' })
     }
     openGroup = openGroupInner
+    els_has = (k) => els.has(k)
   }
   let openGroup = () => {}
+  let els_has = () => false
 
   drawBar()
   drawViewBar()
@@ -1238,6 +1270,19 @@ function pageSearch(q) {
     fb.querySelector('span').textContent = on ? '已追蹤這個關鍵字' : '追蹤這個關鍵字'
   }
   if (src !== 'nyaa') view.appendChild(fb) // 追蹤只看動漫花園的新資源
+  // 名稱對得上的作品（bangumi）：點進去就能選集播放
+  if (!sort || sort === 2) {
+    const works = h('<section class="works-hit" style="display:none"><h2>作品<span class="muted wh-note">點進去可以直接選集播放</span></h2><div class="works-row"></div></section>')
+    view.appendChild(works)
+    window.site
+      .searchWorks(q.k)
+      .then((list) => {
+        if (!works.isConnected || !list.length) return
+        works.querySelector('.works-row').append(...list.slice(0, 12).map((a) => animeCard(a, 'search')))
+        works.style.display = ''
+      })
+      .catch(() => {})
+  }
   feed(view, { keyword: q.k, sort, order }, { empty: '找不到符合的資源', fetch: src === 'nyaa' ? window.site.fetchNyaa : null })
 }
 
